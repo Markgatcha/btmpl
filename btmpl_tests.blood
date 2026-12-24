@@ -1,0 +1,440 @@
+namespace btmpl
+
+fn ctx_of(pairs: Vec<(str, Value)>) -> Context {
+    let m: Map<str, Value> = Map.new()
+    for (k, v) in pairs {
+        m.insert(k.clone(), v.clone())
+    }
+    Context.from_map(m)
+}
+
+fn r(src: str, ctx: Context) -> str needs { std.sys.Fs } fails { Error } {
+    render_str(src, ctx)?
+}
+
+fn r0(src: str) -> str needs { std.sys.Fs } fails { Error } {
+    render_str(src, Context.new())?
+}
+
+fn parse_err(src: str) -> str needs { std.sys.Fs } {
+    let res: Result<Template, Error> = try parse_named("t.j2", src)
+    match res {
+        .Ok(_) => "NO ERROR",
+        .Err(e) => e.format(),
+    }
+}
+
+fn render_err(src: str, ctx: Context) -> str needs { std.sys.Fs } {
+    let res: Result<str, Error> = try render_str(src, ctx)
+    match res {
+        .Ok(_) => "NO ERROR",
+        .Err(e) => e.format(),
+    }
+}
+
+test "text and variables" {
+    provide { std.sys.MemFs } {
+        let c = ctx_of([("name", Value.Str { value: "World" }), ("n", Value.Int { value: 3 })])
+        assert r("Hello {{ name }}! {{ n }}", c)? == "Hello World! 3"
+        assert r0("no tags here")? == "no tags here"
+    }
+}
+
+test "comments are dropped" {
+    provide { std.sys.MemFs } {
+        assert r0("A{# comment #}B")? == "AB"
+        assert r0("A{# multi\nline #}B")? == "AB"
+    }
+}
+
+test "whitespace control" {
+    provide { std.sys.MemFs } {
+        let c = ctx_of([("name", Value.Str { value: "X" })])
+        assert r("Hello   {{- name -}}   !", c)? == "HelloX!"
+        assert r0("A  {#- c -#}  B")? == "AB"
+        assert r0("start\n{%- if true -%}\n  yes\n{%- endif -%}\nend")? == "startyesend"
+    }
+}
+
+test "if elif else" {
+    provide { std.sys.MemFs } {
+        let t = "{% if n > 10 %}big{% elif n > 5 %}mid{% elif n > 0 %}small{% else %}none{% endif %}"
+        assert r(t, ctx_of([("n", Value.Int { value: 12 })]))? == "big"
+        assert r(t, ctx_of([("n", Value.Int { value: 7 })]))? == "mid"
+        assert r(t, ctx_of([("n", Value.Int { value: 2 })]))? == "small"
+        assert r(t, ctx_of([("n", Value.Int { value: 0 })]))? == "none"
+    }
+}
+
+test "for loop and loop variables" {
+    provide { std.sys.MemFs } {
+        let c = ctx_of([("xs", Value.List { items: [Value.Str { value: "a" }, Value.Str { value: "b" }, Value.Str { value: "c" }] })])
+        assert r("{% for x in xs %}{{ loop.index }}{{ loop.index0 }}{{ x }}{{ loop.first }}{{ loop.last }}{{ loop.length }};{% endfor %}", c)? == "10aTrueFalse3;21bFalseFalse3;32cFalseTrue3;"
+        assert r("{% for x in xs %}{{ loop.revindex }}{{ loop.revindex0 }}{% endfor %}", c)? == "322110"
+    }
+}
+
+test "for else on empty sequence" {
+    provide { std.sys.MemFs } {
+        let c = ctx_of([("xs", Value.List { items: [] })])
+        assert r("{% for x in xs %}[{{ x }}]{% else %}empty{% endfor %}", c)? == "empty"
+    }
+}
+
+test "for over map and string" {
+    provide { std.sys.MemFs } {
+        let m: Map<str, Value> = Map.new()
+        m.insert("b", Value.Int { value: 2 })
+        m.insert("a", Value.Int { value: 1 })
+        let c = ctx_of([("d", Value.Map { entries: m }), ("s", Value.Str { value: "hi" })])
+        assert r("{% for k in d %}{{ k }}={{ d[k] }};{% endfor %}", c)? == "b=2;a=1;"
+        assert r("{% for ch in s %}({{ ch }}){% endfor %}", c)? == "(h)(i)"
+        assert r("{% for k, v in d | items %}{{ k }}:{{ v }};{% endfor %}", c)? == "b:2;a:1;"
+    }
+}
+
+test "set and loop scoping" {
+    provide { std.sys.MemFs } {
+        assert r0("{% set x = 1 %}{{ x }}")? == "1"
+        assert r0("{% set x = 'outer' %}{% for i in [1, 2] %}{% set x = 'inner' %}{{ x }}{% endfor %}-{{ x }}")? == "innerinner-outer"
+        assert r0("{% for i in [1] %}{% set y = 5 %}{% endfor %}{{ y is defined }}")? == "False"
+    }
+}
+
+test "raw blocks" {
+    provide { std.sys.MemFs } {
+        assert r0("{% raw %}{{ x }} {% if y %} {# c #}{% endraw %}")? == "{{ x }} {% if y %} {# c #}"
+        assert r0("A{%- raw -%}  {{ x }}  {%- endraw -%}B")? == "A{{ x }}B"
+    }
+}
+
+test "autoescape and safe" {
+    provide { std.sys.MemFs } {
+        let c = ctx_of([("html", Value.Str { value: "<b>a & 'b'</b>" })])
+        assert render_html("{{ html }}", c)? == "&lt;b&gt;a &amp; &#39;b&#39;&lt;/b&gt;"
+        assert render_html("{{ html | safe }}", c)? == "<b>a & 'b'</b>"
+        assert render_html("{{ html | escape }}", c)? == "&lt;b&gt;a &amp; &#39;b&#39;&lt;/b&gt;"
+        assert render_html("{{ html | escape | escape }}", c)? == "&lt;b&gt;a &amp; &#39;b&#39;&lt;/b&gt;"
+        assert render_html("{% autoescape false %}{{ html }}{% endautoescape %}", c)? == "<b>a & 'b'</b>"
+        assert r("{{ html }}", c)? == "<b>a & 'b'</b>"
+        assert render_html("{{ 5 }}|{{ true }}|{{ none }}", c)? == "5|True|None"
+    }
+}
+
+test "literals" {
+    provide { std.sys.MemFs } {
+        assert r0("{{ 'a' }}|{{ \"b\" }}|{{ 42 }}|{{ 3.5 }}|{{ true }}|{{ false }}|{{ none }}")? == "a|b|42|3.5|True|False|None"
+        assert r0("{{ [1, 2, 3] }}|{{ {'a': 1} }}")? == "[1, 2, 3]|{'a': 1}"
+        assert r0("{{ 0x1f }}|{{ 0o17 }}|{{ 0b101 }}")? == "31|15|5"
+    }
+}
+
+test "arithmetic" {
+    provide { std.sys.MemFs } {
+        assert r0("{{ 1 + 2 }}|{{ 7 - 10 }}|{{ 3 * 4 }}|{{ 7 / 2 }}|{{ 7 // 2 }}|{{ -7 // 2 }}|{{ 7 % 3 }}|{{ -7 % 3 }}|{{ 2 ** 10 }}")? == "3|-3|12|3.5|3|-4|1|2|1024"
+        assert r0("{{ 1.5 + 2 }}|{{ 2 * 3.5 }}|{{ 10 / 4 }}|{{ 7.0 // 2 }}|{{ 7.5 % 2 }}")? == "3.5|7.0|2.5|3.0|1.5"
+        assert r0("{{ 'ab' * 3 }}|{{ [1, 2] + [3] }}|{{ 'a' + 'b' }}")? == "ababab|[1, 2, 3]|ab"
+    }
+}
+
+test "comparisons and logic" {
+    provide { std.sys.MemFs } {
+        assert r0("{{ 1 < 2 }}|{{ 2 <= 2 }}|{{ 3 > 4 }}|{{ 4 >= 4 }}|{{ 1 == 1.0 }}|{{ 'a' != 'b' }}")? == "True|True|False|True|True|True"
+        assert r0("{{ true and false }}|{{ true or false }}|{{ not true }}|{{ 1 < 2 < 3 }}|{{ 1 < 3 < 2 }}")? == "False|True|False|True|False"
+        assert r0("{{ 0 or 'x' }}|{{ 'a' and 'b' }}|{{ '' or 5 }}")? == "x|b|5"
+    }
+}
+
+test "in and not in" {
+    provide { std.sys.MemFs } {
+        let c = ctx_of([("d", Value.Map { entries: Map.new() })])
+        assert r("{{ 2 in [1, 2] }}|{{ 3 in [1, 2] }}|{{ 'ell' in 'hello' }}|{{ 'a' in d }}|{{ 2 not in [1, 2] }}|{{ 'x' not in 'abc' }}", c)? == "True|False|True|False|False|True"
+    }
+}
+
+test "tests" {
+    provide { std.sys.MemFs } {
+        let c = ctx_of([("x", Value.Int { value: 1 }), ("n", Value.None), ("d", Value.Map { entries: Map.new() })])
+        assert r("{{ x is defined }}|{{ y is defined }}|{{ y is undefined }}|{{ y is not defined }}|{{ n is none }}|{{ 5 is number }}|{{ 'a' is number }}|{{ 'a' is string }}|{{ 5 is string }}", c)? == "True|False|True|True|True|True|False|True|False"
+        assert r("{{ [1] is iterable }}|{{ 5 is iterable }}|{{ true is boolean }}|{{ 5 is integer }}|{{ true is integer }}|{{ 5.0 is float }}|{{ d is mapping }}|{{ [1] is sequence }}", c)? == "True|False|True|True|False|True|True|True"
+        assert r("{{ 4 is even }}|{{ 3 is odd }}|{{ 9 is divisibleby(3) }}|{{ 9 is divisibleby 3 }}|{{ 'abc' is lower }}|{{ 'ABC' is upper }}|{{ 5 is eq(5) }}|{{ 5 is ne(6) }}|{{ 3 is lt(5) }}|{{ 5 is ge(5) }}|{{ 2 is in([1, 2]) }}|{{ true is true }}|{{ false is false }}", c)? == "True|True|True|True|True|True|True|True|True|True|True|True|True"
+    }
+}
+
+test "string filters" {
+    provide { std.sys.MemFs } {
+        assert r0("{{ 'hello world' | upper }}|{{ 'Hello World' | lower }}|{{ \"they're bill's friends\" | title }}|{{ 'hELLO wORLD' | capitalize }}|{{ '  padded  ' | trim }}|{{ 'xxhixx' | trim('x') }}")? == "HELLO WORLD|hello world|They're Bill's Friends|Hello world|padded|hi"
+        assert r0("{{ 'héllo' | upper }}|{{ 'ÜBER' | lower }}|{{ 'héllo' | length }}|{{ '日本語' | length }}")? == "HÉLLO|über|5|3"
+    }
+}
+
+test "sequence filters" {
+    provide { std.sys.MemFs } {
+        assert r0("{{ [3, 1, 2] | first }}|{{ [3, 1, 2] | last }}|{{ 'abc' | first }}|{{ 'abc' | last }}|{{ 'abc' | reverse }}")? == "3|2|a|c|cba"
+        assert r0("{{ [1, 2, 3] | reverse | list }}|{{ ['b', 'A', 'c'] | sort | join(',') }}|{{ ['b', 'A', 'c'] | sort(case_sensitive=true) | join(',') }}|{{ [3, 1, 2] | sort(reverse=true) | join(',') }}")? == "[3, 2, 1]|A,b,c|A,b,c|3,2,1"
+        assert r0("{{ ['a', 'b', 'a', 'c', 'B'] | unique | join(',') }}|{{ [3, 1, 2] | min }}|{{ [3, 1, 2] | max }}|{{ 'abc' | list | join('-') }}")? == "a,b,c|1|3|a-b-c"
+        assert r0("{{ [1, 2, 3, 4, 5] | batch(2) | list }}|{{ [1, 2, 3, 4, 5] | batch(2, 0) | list }}")? == "[[1, 2], [3, 4], [5]]|[[1, 2], [3, 4], [5, 0]]"
+        assert r0("{{ [1, 2, 3, 4, 5] | slice(3) | list }}|{{ [1, 2, 3, 4, 5] | slice(3, 'x') | list }}")? == "[[1, 2], [3, 4], [5]]|[[1, 2], [3, 4], [5, 'x']]"
+        assert r0("{{ [1, 2, 3] | sum }}|{{ [1, 2, 3] | sum(start=10) }}")? == "6|16"
+    }
+}
+
+test "number filters" {
+    provide { std.sys.MemFs } {
+        assert r0("{{ '42' | int }}|{{ '3.9' | int }}|{{ 'abc' | int }}|{{ 'abc' | int(7) }}|{{ 'ff' | int(0, 16) }}|{{ '3.5' | float }}|{{ 'x' | float }}|{{ 5 | string }}")? == "42|3|0|7|255|3.5|0.0|5"
+        assert r0("{{ -5 | abs }}|{{ -2.5 | abs }}|{{ 2.6 | round }}|{{ 2.1234 | round(2) }}|{{ 42.55 | round(1, 'floor') }}|{{ 42.01 | round(1, 'ceil') }}")? == "5|2.5|3.0|2.12|42.5|42.1"
+        assert r0("{{ 1e20 }}|{{ 1e-5 }}|{{ 1.5e-7 }}|{{ 1.0 }}|{{ 0.1 + 0.2 }}")? == "1e+20|1e-05|1.5e-07|1.0|0.30000000000000004"
+    }
+}
+
+test "misc filters" {
+    provide { std.sys.MemFs } {
+        let c = ctx_of([("d", Value.Map { entries: Map.new() })])
+        assert r("{{ [1, 2, 3] | length }}|{{ 'hello' | length }}|{{ d | length }}|{{ ['a', 'b'] | join(', ') }}|{{ missing | default('d') }}|{{ missing | d('d2') }}|{{ '' | default('e', true) }}", c)? == "3|5|0|a, b|d|d2|e"
+        assert r("{{ 'a-b-a' | replace('a', 'X') }}|{{ 'aaaa' | replace('a', 'b', 2) }}|{{ 'a\\nb\\nc' | indent }}|{{ 'a\\nb\\nc' | indent(2, true) }}", c)? == "X-b-X|bbaa|a\n    b\n    c|  a\n  b\n  c"
+        assert r("{{ 'foo bar baz qux' | truncate(9) }}|{{ 'foo bar baz qux' | truncate(9, true) }}|{{ 'foo bar baz qux' | truncate(11) }}|{{ 'one two  three' | wordcount }}", c)? == "foo...|foo ba...|foo bar baz qux|3"
+        assert r("{{ 'a b/c?d=e&f' | urlencode }}|{{ d | tojson }}", c)? == "a%20b/c%3Fd%3De%26f|{}"
+    }
+}
+
+test "tojson is html safe and sorted" {
+    provide { std.sys.MemFs } {
+        let m: Map<str, Value> = Map.new()
+        m.insert("b", Value.Int { value: 2 })
+        m.insert("a", Value.Str { value: "<x>&'" })
+        let c = ctx_of([("d", Value.Map { entries: m })])
+        assert r("{{ d | tojson }}", c)? == "{\"a\": \"\\u003cx\\u003e\\u0026\\u0027\", \"b\": 2}"
+        assert render_html("{{ d | tojson }}", c)? == "{\"a\": \"\\u003cx\\u003e\\u0026\\u0027\", \"b\": 2}"
+    }
+}
+
+test "functional filters" {
+    provide { std.sys.MemFs } {
+        let m: Map<str, Value> = Map.new()
+        m.insert("a", Value.Int { value: 1 })
+        m.insert("b", Value.Int { value: 2 })
+        let c = ctx_of([("d", Value.Map { entries: m })])
+        assert r("{{ ['a', 'b'] | map('upper') | join(',') }}|{{ [1, 2, 3, 4] | select('odd') | list }}|{{ [1, 2, 3, 4] | reject('odd') | list }}|{{ [0, 1, '', 'x'] | select | list }}", c)? == "A,B|[1, 3]|[2, 4]|[1, 'x']"
+        assert r("{{ d | keys | list }}|{{ d | values | list }}|{{ d | attr('a') }}|{{ d | attr('zz') is undefined }}|{{ d | items | list }}", c)? == "['a', 'b']|[1, 2]|1|True|[['a', 1], ['b', 2]]"
+        assert r("{{ users | map(attribute='name') | join(',') }}|{{ users | selectattr('age', 'ge', 18) | map(attribute='name') | join(',') }}", ctx_of([("users", Value.List { items: [map_of([("name", Value.Str { value: "Ada" }), ("age", Value.Int { value: 36 })]), map_of([("name", Value.Str { value: "Kid" }), ("age", Value.Int { value: 10 })])] })]))? == "Ada,Kid|Ada"
+    }
+}
+
+fn map_of(pairs: Vec<(str, Value)>) -> Value {
+    let m: Map<str, Value> = Map.new()
+    for (k, v) in pairs {
+        m.insert(k.clone(), v.clone())
+    }
+    Value.Map { entries: m }
+}
+
+test "calls and methods" {
+    provide { std.sys.MemFs } {
+        assert r0("{{ range(5) | list }}|{{ range(1, 5) | list }}|{{ range(0, 10, 2) | list }}|{{ range(5, 0, -2) | list }}")? == "[0, 1, 2, 3, 4]|[1, 2, 3, 4]|[0, 2, 4, 6, 8]|[5, 3, 1]"
+        let c = ctx_of([("d", map_of([("a", Value.Int { value: 1 }), ("b", Value.Int { value: 2 })]))])
+        assert r("{% for k, v in d.items() %}{{ k }}={{ v }};{% endfor %}|{{ 'abc'.upper() }}|{{ '  x '.strip() }}|{{ 'a,b,c'.split(',') | join('-') }}|{{ d.get('a') }}|{{ d.get('z', 'none') }}", c)? == "a=1;b=2;|ABC|x|a-b-c|1|none"
+        assert r0("{% set ns = namespace(x=1, y=2) %}{{ ns.x + ns.y }}|{{ dict(a=1, b=2).a }}")? == "3|1"
+    }
+}
+
+test "indexing and attributes" {
+    provide { std.sys.MemFs } {
+        let c = ctx_of([("xs", Value.List { items: [Value.Int { value: 10 }, Value.Int { value: 20 }, Value.Int { value: 30 }] }), ("user", map_of([("name", Value.Str { value: "Ada" })]))])
+        assert r("{{ xs[0] }}|{{ xs[-1] }}|{{ xs[99] }}|{{ user.name }}|{{ user['name'] }}|{{ user.missing }}|{{ user.missing is defined }}|{{ 'hello'[1] }}|{{ 'hello'[-1] }}", c)? == "10|30||Ada|Ada||False|e|o"
+    }
+}
+
+test "undefined and default" {
+    provide { std.sys.MemFs } {
+        let c = Context.new()
+        assert r("{{ missing }}|{{ missing is defined }}|{{ missing | default('d') }}|{{ missing | default('d', true) }}", c)? == "|False|d|d"
+        assert r("{{ none | default('n') }}|{{ '' | default('e', true) }}|{{ 0 | default('z', true) }}|{{ 'x' | default('y') }}", c)? == "None|e|z|x"
+    }
+}
+
+test "concat and conditional expressions" {
+    provide { std.sys.MemFs } {
+        let c = ctx_of([("flag", Value.Bool { value: true })])
+        assert r("{{ 'a' ~ 'b' }}|{{ 1 ~ 2 }}|{{ 'x=' ~ 3.5 }}|{{ 'n=' ~ none }}|{{ 'b=' ~ true }}|{{ 'l=' ~ [1, 2] }}", c)? == "ab|12|x=3.5|n=None|b=True|l=[1, 2]"
+        assert r("{{ 'yes' if flag else 'no' }}|{{ 'yes' if not flag else 'no' }}", c)? == "yes|no"
+    }
+}
+
+test "include from memory fs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("tpl")?
+        std.sys.write_text("tpl/partial.html", "partial({{ who | upper }})")?
+        std.sys.write_text("tpl/main.html", "before {% include 'partial.html' %} after")?
+        let c = ctx_of([("who", Value.Str { value: "Ada" })])
+        assert render_file("tpl/main.html", c)? == "before partial(ADA) after"
+    }
+}
+
+test "extends and blocks from memory fs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("site")?
+        std.sys.write_text("site/root.html", "<html><title>{% block title %}Root{% endblock %}</title><body>{% block content %}root{% endblock %}</body></html>")?
+        std.sys.write_text("site/layout.html", "{% extends 'root.html' %}{% block title %}Layout{% endblock %}")?
+        std.sys.write_text("site/page.html", "{% extends 'layout.html' %}{% block content %}Page {{ n }}{% endblock %}")?
+        let c = ctx_of([("n", Value.Int { value: 7 })])
+        assert render_file("site/page.html", c)? == "<html><title>Layout</title><body>Page 7</body></html>"
+    }
+}
+
+test "parse_file and render_file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("a")?
+        std.sys.write_text("a/b.html", "Hi {{ name }}")?
+        let t = parse_file("a/b.html")?
+        assert t.name == "a/b.html"
+        assert t.base_dir == "a"
+        let c = ctx_of([("name", Value.Str { value: "Bo" })])
+        assert t.render(mut c)? == "Hi Bo"
+        assert render_file("a/b.html", c)? == "Hi Bo"
+        assert render_file_html("a/b.html", c)? == "Hi Bo"
+    }
+}
+
+test "context from json" {
+    let c = Context.from_json("{\"name\": \"Ada\", \"nums\": [1, 2.5, true, null], \"nested\": {\"k\": \"v\"}}")?
+    let name_v = c.vars.get("name") ?? Value.None
+    assert name_v is Value.Str { .. }
+    let res: Result<Context, Error> = try Context.from_json("[1, 2]")
+    match res {
+        .Ok(_) => assert false,
+        .Err(e) => assert e.message == "JSON data must be an object",
+    }
+    let bad: Result<Context, Error> = try Context.from_json("{bad")
+    match bad {
+        .Ok(_) => assert false,
+        .Err(e) => assert e.message == "invalid JSON data",
+    }
+}
+
+test "parse errors carry template line and column" {
+    provide { std.sys.MemFs } {
+        assert parse_err("hello {{ name") == "t.j2:1:14: unexpected end of template, expected '}}'"
+        assert parse_err("line1\nline2 {% if x %}no end") == "t.j2:2:23: unexpected end of template, expected 'endif'"
+        assert parse_err("a\n{% unknown %}") == "t.j2:2:1: unknown tag 'unknown'"
+        assert parse_err("{{ 1 + }}") == "t.j2:1:8: unexpected token in expression"
+        assert parse_err("{# unclosed") == "t.j2:1:1: unclosed comment, expected '#}'"
+        assert parse_err("{{ 'abc }}") == "t.j2:1:4: unterminated string literal"
+        assert parse_err("{% if x %}a{% endfor %}") == "t.j2:1:12: unexpected tag 'endfor'"
+        assert parse_err("{{ @ }}") == "t.j2:1:4: unexpected character '@'"
+        assert parse_err("{% raw %}abc") == "t.j2:1:1: unclosed raw block, expected '{% endraw %}'"
+    }
+}
+
+test "runtime errors carry template line and column" {
+    provide { std.sys.MemFs } {
+        let c = Context.new()
+        assert render_err("a\n{{ 1 / 0 }}", c) == "<string>:2:4: division by zero"
+        assert render_err("{{ 1 // 0 }}", c) == "<string>:1:4: integer division or modulo by zero"
+        assert render_err("{{ missing.attr }}", c) == "<string>:1:4: 'missing' is undefined"
+        assert render_err("{{ 1 | nosuch }}", c) == "<string>:1:4: no filter named 'nosuch'"
+        assert render_err("{{ 1 is nosuch }}", c) == "<string>:1:4: no test named 'nosuch'"
+        assert render_err("{{ 1 + 'a' }}", c) == "<string>:1:4: unsupported operand types for +: int and string"
+        assert render_err("{{ 1 < 'a' }}", c) == "<string>:1:4: cannot compare 'int' and 'string'"
+        assert render_err("{% for x in 5 %}{% endfor %}", c) == "<string>:1:1: value of type 'int' is not iterable"
+        assert render_err("{% include 'nope.html' %}", c) == "<string>:1:1: template not found: nope.html"
+    }
+}
+
+test "error format and show" {
+    let e = Error.new("boom", "x.j2", 3, 9)
+    assert e.format() == "x.j2:3:9: boom"
+    assert Error.new("boom", "", 3, 9).format() == "3:9: boom"
+    assert std.text.show(e) == "x.j2:3:9: boom"
+}
+
+test "nested loops keep loop.depth at 1" {
+    provide { std.sys.MemFs } {
+        let c = ctx_of([("rows", Value.List { items: [Value.List { items: [Value.Int { value: 1 }, Value.Int { value: 2 }] }] })])
+        assert r("{% for row in rows %}{% for cell in row %}{{ loop.depth }}.{{ loop.index }}:{{ cell }} {% endfor %}{% endfor %}", c)? == "1.1:1 1.2:2 "
+    }
+}
+
+test "lexer and parser never trap on arbitrary ascii" (seed: u64, mut random: std.Tape) {
+    let i: u64 = 0
+    while i < 40 {
+        let src = random.ascii(80)
+        let res: Result<Template, Error> = try parse_named("fuzz.j2", src)
+        let _ = res
+        i += 1
+    }
+}
+
+@overflow(wrap)
+fn lcg_next(state: u64) -> u64 {
+    state * 6364136223846793005 + 1442695040888963407
+}
+
+test "lexer and parser never trap on template-like token soup" {
+    let pieces: Vec<str> = ["{{", "}}", "{%", "%}", "{#", "#}", "{{-", "-}}", "{%-", "-%}", "if", "elif", "else", "endif", "for", "in", "endfor", "set", "block", "endblock", "extends", "include", "raw", "endraw", "autoescape", "endautoescape", "x", "1", "2.5", "'s'", "\"d\"", "|", "upper", "is", "defined", "not", "and", "or", "+", "-", "*", "/", "//", "%", "~", "==", "!=", "<", ">", "<=", ">=", "=", ".", ",", ":", "(", ")", "[", "]", "{", "}", " ", "\n", "text"]
+    let state: u64 = 0x9E3779B97F4A7C15
+    let i: u64 = 0
+    while i < 300 {
+        let b = std.text.Builder.new()
+        state = lcg_next(state)
+        let n = state % 24
+        let j: u64 = 0
+        while j < n {
+            state = lcg_next(state)
+            let k = state % pieces.len()
+            b.push_str(pieces[k])
+            j += 1
+        }
+        let src = b.to_str()
+        let res: Result<Template, Error> = try parse_named("soup.j2", src)
+        let _ = res
+        i += 1
+    }
+}
+
+test "random templates render without trapping" {
+    provide { std.sys.MemFs } {
+        let pieces: Vec<str> = ["{{", "}}", "{%", "%}", "{{-", "-}}", "{%-", "-%}", "if", "elif", "else", "endif", "for", "in", "endfor", "set", "block", "endblock", "raw", "endraw", "autoescape", "endautoescape", "x", "1", "2.5", "'s'", "|", "upper", "lower", "length", "join", "default", "is", "defined", "none", "not", "and", "or", "+", "-", "*", "/", "//", "%", "~", "==", "!=", "<", ">", "<=", ">=", "=", ".", ",", ":", "(", ")", "[", "]", "{", "}", " ", "\n", "text"]
+        let state: u64 = 0x123456789ABCDEF
+        let i: u64 = 0
+        while i < 300 {
+            let b = std.text.Builder.new()
+            state = lcg_next(state)
+            let n = state % 20
+            let j: u64 = 0
+            while j < n {
+                state = lcg_next(state)
+                let k = state % pieces.len()
+                b.push_str(pieces[k])
+                j += 1
+            }
+            let src = b.to_str()
+            let res: Result<Template, Error> = try parse_named("soup.j2", src)
+            if res is .Ok(t) {
+                let c = Context.new()
+                let rr: Result<str, Error> = try t.render(mut c)
+                let _ = rr
+            }
+            i += 1
+        }
+    }
+}
+
+test "env caches templates across renders" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("site/layouts")?
+        std.sys.Fs.make_dir_all("site/pages")?
+        std.sys.write_text("site/base.html", "<html>{% block body %}{% endblock %}</html>")?
+        std.sys.write_text("site/layouts/l.html", "{% extends 'base.html' %}{% block body %}[{% block inner %}{% endblock %}]{% endblock %}")?
+        std.sys.write_text("site/pages/p.html", "{% extends 'layouts/l.html' %}{% block inner %}Hi {{ name }}{% endblock %}")?
+        let env = Env.with_root("site")
+        let c = ctx_of([("name", Value.Str { value: "A" })])
+        assert env.render_file("pages/p.html", mut c)? == "<html>[Hi A]</html>"
+        let c2 = ctx_of([("name", Value.Str { value: "B" })])
+        assert env.render_file("pages/p.html", mut c2)? == "<html>[Hi B]</html>"
+        assert env.cache.len() == 3
+        let env2 = Env.with_root("site")
+        env2.autoescape = true
+        let c3 = ctx_of([("name", Value.Str { value: "<b>" })])
+        assert env2.render_file("pages/p.html", mut c3)? == "<html>[Hi &lt;b&gt;]</html>"
+    }
+}

@@ -1,0 +1,1 @@
+{{ (items | select('even') | map('string') | join('-')) if items else 'none' }}|{{ items | length > 2 and items[0] is number }}

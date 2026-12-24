@@ -1,0 +1,148 @@
+namespace btmpl
+
+fn usage_text() -> str {
+    "btmpl 0.1.0 - Jinja2-compatible template engine\n\nusage:\n  btmpl render <template> [data.json|-] [--autoescape] [--root DIR]\n  btmpl check <template>\n  btmpl --version\n  btmpl --help\n\nrender reads JSON data from data.json, or from stdin when the path is '-' or omitted.\n--root DIR resolves template names, includes and extends relative to DIR.\n"
+}
+
+fn format_err(tn: str, line: u64, col: u64, message: str) -> str {
+    Error { message: message.clone(), template: tn.clone(), line: line, col: col }.format()
+}
+
+fn read_stdin() -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut b)? > 0 {}
+    b.to_str() catch { std.Malformed { .. } => "" }
+}
+
+fn cmd_render(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let template: str = ""
+    let data_path: str = ""
+    let root: str = ""
+    let autoescape = false
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i]
+        if a == "--autoescape" || a == "-e" {
+            autoescape = true
+        } else if a == "--root" {
+            if i + 1 >= args.len() {
+                std.sys.Stdio.eprintln("btmpl: --root needs a directory")
+                return 2
+            }
+            i += 1
+            root = args[i].clone()
+        } else if template.is_empty() {
+            template = a.clone()
+        } else if data_path.is_empty() {
+            data_path = a.clone()
+        } else {
+            std.sys.Stdio.eprintln("btmpl: unexpected argument '$a'")
+            return 2
+        }
+        i += 1
+    }
+    if template.is_empty() {
+        std.sys.Stdio.eprintln("btmpl: render needs a template path")
+        return 2
+    }
+    let data_text: str = ""
+    if data_path.is_empty() || data_path == "-" {
+        data_text = read_stdin() catch { std.sys.IoError { .. } => return 1 }
+    } else {
+        data_text = std.sys.Fs.read_text(data_path) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("btmpl: cannot read data file '$data_path'")
+                return 1
+            },
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("btmpl: data file is not valid UTF-8")
+                return 1
+            },
+        }
+    }
+    let ctx = Context.new()
+    if !std.text.trim(data_text).is_empty() {
+        ctx = Context.from_json(data_text) catch {
+            Error { message, .. } => {
+                std.sys.Stdio.eprintln("btmpl: $message")
+                return 1
+            },
+        }
+    }
+    if autoescape {
+        ctx.autoescape = true
+    }
+    let out: str = ""
+    if !root.is_empty() {
+        let env = Env.with_root(root)
+        out = env.render_file(template, mut ctx) catch {
+            Error { message, template: tn, line, col } => {
+                std.sys.Stdio.eprintln(format_err(tn, line, col, message))
+                return 1
+            },
+        }
+    } else {
+        let t = parse_file(template) catch {
+            Error { message, template: tn, line, col } => {
+                std.sys.Stdio.eprintln(format_err(tn, line, col, message))
+                return 1
+            },
+        }
+        out = t.render(mut ctx) catch {
+            Error { message, template: tn, line, col } => {
+                std.sys.Stdio.eprintln(format_err(tn, line, col, message))
+                return 1
+            },
+        }
+    }
+    std.sys.Stdio.write_out(out) catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("btmpl: check needs a template path")
+        return 2
+    }
+    let path = args[1]
+    parse_file(path) catch {
+        Error { message, template: tn, line, col } => {
+            std.sys.Stdio.eprintln(format_err(tn, line, col, message))
+            return 1
+        },
+    }
+    std.sys.Stdio.write_out("ok: $path\n") catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+fn run_cli() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() == 0 {
+        std.sys.Stdio.eprintln(usage_text())
+        return 2
+    }
+    let cmd = args[0].clone()
+    if cmd == "--version" || cmd == "-V" || cmd == "version" {
+        std.sys.Stdio.write_out("btmpl 0.1.0\n") catch { std.sys.IoError { .. } => return 1 }
+        return 0
+    }
+    if cmd == "--help" || cmd == "-h" || cmd == "help" {
+        std.sys.Stdio.write_out(usage_text()) catch { std.sys.IoError { .. } => return 1 }
+        return 0
+    }
+    if cmd == "render" {
+        return cmd_render(args)
+    }
+    if cmd == "check" {
+        return cmd_check(args)
+    }
+    std.sys.Stdio.eprintln("btmpl: unknown command '$cmd'")
+    std.sys.Stdio.eprintln(usage_text())
+    2
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_cli()
+    }
+}

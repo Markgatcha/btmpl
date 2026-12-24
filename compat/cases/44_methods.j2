@@ -1,0 +1,1 @@
+{% for k, v in d.items() %}{{ k }}={{ v }};{% endfor %}|{{ 'abc'.upper() }}|{{ '  x '.strip() }}|{{ 'a,b,c'.split(',') | join('-') }}|{{ d.get('a') }}|{{ d.get('z', 'none') }}

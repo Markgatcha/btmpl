@@ -1,0 +1,16 @@
+{
+ "rows": [
+  {
+   "name": "Ada Lovelace",
+   "email": "ada@example.com",
+   "score": 98.76,
+   "note": "<top> & \"best\""
+  },
+  {
+   "name": "Bob & Co",
+   "email": "bob@example.com",
+   "score": 87.5,
+   "note": "ok"
+  }
+ ]
+}

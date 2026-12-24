@@ -1,0 +1,305 @@
+{
+ "site": {
+  "name": "Blood Weekly",
+  "year": 2026,
+  "tagline": "Templates at native speed",
+  "nav": [
+   {
+    "url": "/",
+    "label": "Home"
+   },
+   {
+    "url": "/blog",
+    "label": "Blog"
+   },
+   {
+    "url": "/docs",
+    "label": "Docs"
+   },
+   {
+    "url": "/about",
+    "label": "About"
+   }
+  ]
+ },
+ "pages": [
+  {
+   "template": "pages/blog-01.html",
+   "title": "Blog post 1: engine & engine",
+   "author": "Ada Lovelace",
+   "date": "2026-12-01",
+   "paragraphs": [
+    "speed cache loop parse token token token stream memory output cache token parse value context render native escape block output native speed value render layout loop output block speed parse parse.",
+    "block escape context output zero string native block speed parse layout template output loop template native string block block stream cache string string speed loop block.",
+    "render escape filter render token cache escape memory token render value zero memory render cache context string zero filter memory native escape zero speed native filter filter render context native value context escape string value.",
+    "speed string value block loop template speed stream speed render stream parse context render memory string speed render block filter loop render zero parse render native token value loop parse engine token native context context memory cache memory block zero token template loop parse stream."
+   ]
+  },
+  {
+   "template": "pages/blog-02.html",
+   "title": "Blog post 2: stream & memory",
+   "author": "Bob Turing",
+   "date": "2026-12-02",
+   "paragraphs": [
+    "cache zero native engine value string render token escape template output block escape block speed engine escape string escape string escape zero context render render engine block stream loop render context speed token parse template value parse template engine render loop parse token engine parse.",
+    "speed template zero zero engine value layout escape token escape block layout zero context layout parse engine speed escape stream cache block string zero layout zero block block escape filter output token speed value cache value stream block parse memory render speed token loop layout.",
+    "output engine memory cache string memory loop value context zero escape escape context memory string layout layout escape layout memory cache native speed template template parse memory token block speed filter stream context engine speed layout native.",
+    "zero block memory value native speed native speed speed parse block value stream escape template zero render token engine template cache engine value layout cache token filter template escape template block stream engine stream output value cache zero block loop block template render."
+   ]
+  },
+  {
+   "template": "pages/blog-03.html",
+   "title": "Blog post 3: value & loop",
+   "author": "Cam Hopper",
+   "date": "2026-12-03",
+   "paragraphs": [
+    "string string render block output output layout render context template template native loop loop filter stream parse escape engine engine cache string template native string string filter engine block parse speed value escape parse loop value parse loop context output token filter escape.",
+    "output string value stream value escape speed native layout memory template escape escape zero escape render loop context block memory output filter string layout string output parse speed parse cache speed template zero context value cache zero escape parse.",
+    "string stream stream cache string speed engine render memory memory value template context output template layout speed token string cache string block zero parse string layout memory string native filter native token cache token filter block template.",
+    "string cache value value render zero native filter native loop value output template engine parse token layout engine token render engine layout speed template speed block filter loop loop stream native speed loop filter value cache native."
+   ]
+  },
+  {
+   "template": "pages/blog-04.html",
+   "title": "Blog post 4: parse & render",
+   "author": "Dee Knuth",
+   "date": "2026-12-04",
+   "paragraphs": [
+    "token template render output filter template zero escape layout layout loop string template loop token speed context token parse string native stream token parse value native output zero filter cache stream cache.",
+    "speed speed token value speed render engine parse zero memory template memory layout filter filter layout memory loop stream parse value context cache output stream layout template token stream token cache zero speed context loop render speed speed stream native escape context template output native.",
+    "context template value engine loop escape context template engine engine template context layout value escape loop render loop token memory output escape stream layout parse template zero engine render zero context engine escape escape output speed block block memory speed memory.",
+    "context engine stream context output filter context speed zero filter token template engine engine engine parse token loop output template zero string block speed block native speed render native engine zero native native layout value stream parse filter engine token."
+   ]
+  },
+  {
+   "template": "pages/blog-05.html",
+   "title": "Blog post 5: block & escape",
+   "author": "Eve Dijkstra",
+   "date": "2026-12-05",
+   "paragraphs": [
+    "render cache render template cache native layout zero output render stream speed string output escape cache speed parse token token template block render cache token layout loop render zero value template block zero filter render context memory speed cache.",
+    "loop memory string string cache engine render memory cache escape engine render block zero parse string escape template block speed native memory string speed native string zero escape output zero block stream token memory loop.",
+    "stream render escape native layout loop memory template template template block filter speed memory memory string native render loop output filter token template template template output loop template layout speed.",
+    "layout render string template context output layout engine render string value template cache memory memory token escape speed stream block parse escape stream output memory output template memory template engine engine cache parse template speed string output."
+   ]
+  },
+  {
+   "template": "pages/blog-06.html",
+   "title": "Blog post 6: filter & output",
+   "author": "Finn Ritchie",
+   "date": "2026-12-06",
+   "paragraphs": [
+    "parse filter stream token speed filter token string parse template escape loop speed string template escape engine cache string native layout output parse loop string filter parse cache parse native native value block render output loop string.",
+    "template engine memory template output escape memory parse token speed token escape context value context speed memory stream layout render block token block loop parse memory zero zero native string context speed layout render context zero string native token token output cache.",
+    "filter string token loop string parse speed loop loop memory engine parse escape engine template filter output token native engine output token cache native token parse escape loop memory token zero memory filter escape block memory context string memory token zero template.",
+    "render speed speed filter zero escape memory native string render speed parse template block token loop output loop output layout token escape template value token zero memory cache speed render native string string output memory token string native token string engine escape."
+   ]
+  },
+  {
+   "template": "pages/blog-07.html",
+   "title": "Blog post 7: loop & engine",
+   "author": "Gus Thompson",
+   "date": "2026-12-07",
+   "paragraphs": [
+    "parse filter memory loop speed context native output token string block stream value engine token layout stream escape loop engine string zero engine layout value render memory speed.",
+    "token value context render memory engine layout block block string output engine cache layout zero stream context cache memory memory native string block block layout filter render layout native.",
+    "filter layout template memory token context token token layout memory native zero token speed output loop render zero string render token value speed speed engine speed memory context cache loop string speed native loop block parse template native context value stream layout native.",
+    "native zero speed speed string layout speed parse zero filter speed escape string engine memory layout output memory loop engine memory output render context cache string string."
+   ]
+  },
+  {
+   "template": "pages/blog-08.html",
+   "title": "Blog post 8: filter & parse",
+   "author": "Hana Kay",
+   "date": "2026-12-08",
+   "paragraphs": [
+    "value layout parse zero stream output zero escape block loop layout template render string filter context token loop memory speed speed filter output memory value loop memory engine layout context speed block.",
+    "layout speed native memory token block template parse string block context output loop layout escape stream zero escape memory zero speed memory output parse speed layout escape render block escape memory filter escape native native memory.",
+    "engine cache value render string loop string speed string loop layout memory string value engine context stream native loop output cache speed engine stream block filter string stream output stream cache speed.",
+    "memory filter block parse speed cache native string token filter context escape native cache string stream escape memory escape output parse zero loop escape memory escape parse cache render filter context loop context cache escape engine stream speed value native native stream layout memory speed."
+   ]
+  },
+  {
+   "template": "pages/docs-01.html",
+   "title": "Docs 1: engine",
+   "sections": [
+    {
+     "id": "sec-1",
+     "title": "Engine cache",
+     "text": "string native output engine memory context cache template token value block loop parse escape token cache value filter loop memory value cache stream output engine token block memory escape value loop string filter parse parse escape string escape loop layout render token context value memory speed native native engine context."
+    },
+    {
+     "id": "sec-2",
+     "title": "Context stream",
+     "text": "value native zero output context filter block string block speed filter cache output memory stream template template context value native context value stream cache filter value parse speed value string parse stream stream filter block token block loop template zero memory loop."
+    },
+    {
+     "id": "sec-3",
+     "title": "Filter value",
+     "text": "layout string layout string parse output output escape stream layout string stream zero filter native value token native cache context loop cache native memory speed native filter output native string zero engine stream template render cache stream loop string engine filter."
+    },
+    {
+     "id": "sec-4",
+     "title": "Block output",
+     "text": "value output cache loop context memory parse zero render engine render output block string string layout engine escape value native output context layout loop context engine speed escape parse context template output parse string stream loop string filter memory context memory string string value parse zero."
+    }
+   ]
+  },
+  {
+   "template": "pages/docs-02.html",
+   "title": "Docs 2: speed",
+   "sections": [
+    {
+     "id": "sec-1",
+     "title": "Cache value",
+     "text": "engine value filter block loop escape stream layout context token stream render filter loop layout template output cache engine parse loop zero value context memory loop parse loop output context cache native engine context value loop cache value."
+    },
+    {
+     "id": "sec-2",
+     "title": "Speed value",
+     "text": "string token memory layout engine parse template string render string stream parse speed block output memory parse engine stream parse layout output parse filter native render escape context render native cache string loop escape stream string parse filter context zero cache."
+    },
+    {
+     "id": "sec-3",
+     "title": "Context filter",
+     "text": "block output engine output escape string parse loop layout string cache parse block parse native escape cache speed zero speed value engine output block native zero layout output speed escape engine template token escape zero output native parse."
+    },
+    {
+     "id": "sec-4",
+     "title": "Parse layout",
+     "text": "template stream string render block value filter value filter token output engine native escape cache native cache filter stream memory cache token cache escape cache template cache output template context layout template loop parse native escape escape loop."
+    }
+   ]
+  },
+  {
+   "template": "pages/docs-03.html",
+   "title": "Docs 3: render",
+   "sections": [
+    {
+     "id": "sec-1",
+     "title": "Value output",
+     "text": "native template render stream zero token speed value layout memory stream speed cache output escape filter engine context cache engine output cache zero stream template cache token zero output string native string parse."
+    },
+    {
+     "id": "sec-2",
+     "title": "Output zero",
+     "text": "template render string escape engine stream escape template escape template string value memory stream template zero zero escape zero context cache token render native parse token engine cache zero block string layout template context stream token engine token context template token speed render filter context escape output speed."
+    },
+    {
+     "id": "sec-3",
+     "title": "Memory context",
+     "text": "loop layout layout render memory cache render layout output template engine block zero value block context cache value context zero template engine speed value parse filter output render template template cache zero memory."
+    },
+    {
+     "id": "sec-4",
+     "title": "Output value",
+     "text": "parse layout native zero template engine output parse template memory escape loop filter layout memory engine native block block native parse loop zero string zero engine speed layout block memory escape loop value engine speed layout context template value context memory parse engine."
+    }
+   ]
+  },
+  {
+   "template": "pages/docs-04.html",
+   "title": "Docs 4: speed",
+   "sections": [
+    {
+     "id": "sec-1",
+     "title": "Memory memory",
+     "text": "value stream escape loop native render native value template speed stream stream string engine stream layout cache zero loop context render layout block native native block block parse parse loop loop cache zero engine parse token cache layout output native engine speed loop parse."
+    },
+    {
+     "id": "sec-2",
+     "title": "Speed layout",
+     "text": "zero engine token block speed native template layout cache layout context layout escape value output escape memory filter speed filter output string native speed cache native filter zero output output zero memory block filter escape parse context cache token memory escape speed layout."
+    },
+    {
+     "id": "sec-3",
+     "title": "Render escape",
+     "text": "loop token value filter memory escape memory filter token render loop render escape memory cache layout cache layout template layout engine speed render loop zero stream native memory zero layout output."
+    },
+    {
+     "id": "sec-4",
+     "title": "Render engine",
+     "text": "context parse string native context string layout memory zero native parse speed context filter layout zero memory native token output string native memory escape value render memory parse layout loop context loop value context escape stream zero loop template value zero parse layout."
+    }
+   ]
+  },
+  {
+   "template": "pages/docs-05.html",
+   "title": "Docs 5: block",
+   "sections": [
+    {
+     "id": "sec-1",
+     "title": "Context stream",
+     "text": "layout stream layout zero native layout template token parse escape value memory memory cache zero parse block block escape template cache memory token memory cache block token layout loop render token value memory zero parse stream memory zero stream token context native."
+    },
+    {
+     "id": "sec-2",
+     "title": "Stream template",
+     "text": "filter parse string render string engine cache zero cache output output value stream memory cache token value context stream context block block escape parse parse native render parse memory layout engine zero memory."
+    },
+    {
+     "id": "sec-3",
+     "title": "Speed render",
+     "text": "context output context string block block filter template stream escape native native block memory block render render string template filter token template speed engine memory memory cache engine layout memory string template stream escape speed."
+    },
+    {
+     "id": "sec-4",
+     "title": "Stream cache",
+     "text": "output value cache parse speed value native value template parse zero filter layout engine speed token memory memory memory token block native output speed parse layout token parse layout value string cache engine zero value."
+    }
+   ]
+  },
+  {
+   "template": "pages/docs-06.html",
+   "title": "Docs 6: engine",
+   "sections": [
+    {
+     "id": "sec-1",
+     "title": "Engine block",
+     "text": "native cache escape context token escape string memory filter parse template native output filter layout memory layout zero zero stream token cache output cache engine engine escape output engine engine block speed memory value cache zero memory filter filter stream render block token zero engine."
+    },
+    {
+     "id": "sec-2",
+     "title": "Native layout",
+     "text": "zero token memory layout parse cache zero block template token output string stream engine render engine zero native native loop memory native output value template parse native escape stream memory engine filter."
+    },
+    {
+     "id": "sec-3",
+     "title": "Native context",
+     "text": "block escape token context memory block output engine output zero context value output token native escape context block template zero layout parse stream layout render memory native string layout block string context layout token string template value engine layout filter loop context filter filter."
+    },
+    {
+     "id": "sec-4",
+     "title": "Context string",
+     "text": "context string loop filter speed value speed zero layout block speed token cache template template parse engine block filter escape escape template filter layout parse parse escape stream zero engine token context escape stream engine speed block memory context value layout output memory speed loop native output token string memory."
+    }
+   ]
+  },
+  {
+   "template": "pages/docs-07.html",
+   "title": "Docs 7: filter",
+   "sections": [
+    {
+     "id": "sec-1",
+     "title": "Parse string",
+     "text": "zero speed escape native filter native cache parse string parse string zero engine cache native memory render engine escape native layout context value value parse render engine render render stream string cache output block engine."
+    },
+    {
+     "id": "sec-2",
+     "title": "Loop stream",
+     "text": "block memory speed engine engine memory string engine template value escape stream value render parse render block zero memory token parse engine stream value context filter output string string cache zero memory render string render zero speed speed template output output value escape native block cache memory token."
+    },
+    {
+     "id": "sec-3",
+     "title": "Stream value",
+     "text": "escape stream render speed escape string value value string native engine value zero template escape zero memory context speed parse string output memory zero engine parse speed layout context speed output string loop."
+    },
+    {
+     "id": "sec-4",
+     "title": "Zero parse",
+     "text": "output layout escape filter engine cache cache speed loop output block render stream parse speed loop context speed context output value parse string stream memory render zero output layout native string output cache engine string parse escape engine native engine loop loop template stream layout engine loop."
+    }
+   ]
+  }
+ ]
+}

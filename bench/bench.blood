@@ -1,0 +1,144 @@
+namespace btmpl_bench
+
+fn bench_read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path)?
+}
+
+fn bench_iters(name: str, fallback: u64) -> u64 needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(v) {
+        return std.num.parse_u64(std.text.trim(v)) ?? fallback
+    }
+    fallback
+}
+
+fn bench_table(iters: u64) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let src = bench_read("bench/templates/table.html") catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("bench: run from the repo root (bench/templates/table.html missing)"); return 1 },
+        std.Malformed { .. } => return 1,
+    }
+    let data = bench_read("bench/data/table.json") catch {
+        std.sys.IoError { .. } => return 1,
+        std.Malformed { .. } => return 1,
+    }
+    let t = btmpl.parse_named("table.html", src) catch {
+        btmpl.Error { message, .. } => { std.sys.Stdio.eprintln("bench: parse error: $message"); return 1 },
+    }
+    let ctx = btmpl.Context.from_json(data) catch {
+        btmpl.Error { message, .. } => { std.sys.Stdio.eprintln("bench: data error: $message"); return 1 },
+    }
+    ctx.autoescape = true
+    let warm: u64 = 0
+    while warm < 100 {
+        let s = t.render(mut ctx) catch {
+            btmpl.Error { message, .. } => { std.sys.Stdio.eprintln("bench: render error: $message"); return 1 },
+        }
+        let _ = s.len()
+        warm += 1
+    }
+    let bytes: u64 = 0
+    let timer = std.time.Timer.start()
+    let i: u64 = 0
+    while i < iters {
+        let s = t.render(mut ctx) catch {
+            btmpl.Error { message, .. } => { std.sys.Stdio.eprintln("bench: render error: $message"); return 1 },
+        }
+        bytes += s.len()
+        i += 1
+    }
+    let ns = timer.elapsed_ns()
+    let per = ns / iters
+    let per_bytes = bytes / iters
+    let mbps = (bytes.to_f64() / 1000000.0) / (ns.to_f64() / 1000000000.0)
+    std.sys.Stdio.write_out("btmpl table iters=${iters} total_ms=${ns / 1000000} ns_per_render=${per} bytes_per_render=${per_bytes} mb_per_s=${mbps}\n") catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+fn bench_site(iters: u64) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let data = bench_read("bench/data/site.json") catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("bench: run from the repo root (bench/data/site.json missing)"); return 1 },
+        std.Malformed { .. } => return 1,
+    }
+    let base = btmpl.Context.from_json(data) catch {
+        btmpl.Error { message, .. } => { std.sys.Stdio.eprintln("bench: data error: $message"); return 1 },
+    }
+    let pages_v = base.vars.get("pages") ?? btmpl.Value.List { items: [] }
+    let pages: Vec<btmpl.Value> = []
+    if pages_v is btmpl.Value.List { items } {
+        for p in items {
+            pages.push(p.clone())
+        }
+    }
+    let env = btmpl.Env.with_root("bench/templates/site")
+    env.autoescape = true
+    let names: Vec<str> = []
+    for p in pages {
+        if p is btmpl.Value.Map { entries } {
+            if entries.get_view("template") is .Some(tv) {
+                let rel = btmpl.Value.to_display(tv)
+                env.get_template(rel) catch {
+                    btmpl.Error { message, .. } => { std.sys.Stdio.eprintln("bench: load error: $message"); return 1 },
+                }
+                names.push(rel)
+            }
+        }
+    }
+    let n = names.len()
+    if n == 0 {
+        std.sys.Stdio.eprintln("bench: no pages")
+        return 1
+    }
+    let ctx = btmpl.Context.new()
+    let warm: u64 = 0
+    while warm < 20 {
+        let k: u64 = 0
+        while k < n {
+            ctx.set_var("site", base.vars.get("site") ?? btmpl.Value.None)
+            ctx.set_var("page", pages[k].clone())
+            let s = env.render_file(names[k], mut ctx) catch {
+                btmpl.Error { message, .. } => { std.sys.Stdio.eprintln("bench: render error: $message"); return 1 },
+            }
+            let _ = s.len()
+            k += 1
+        }
+        warm += 1
+    }
+    let bytes: u64 = 0
+    let timer = std.time.Timer.start()
+    let i: u64 = 0
+    while i < iters {
+        let k: u64 = 0
+        while k < n {
+            ctx.set_var("site", base.vars.get("site") ?? btmpl.Value.None)
+            ctx.set_var("page", pages[k].clone())
+            let s = env.render_file(names[k], mut ctx) catch {
+                btmpl.Error { message, .. } => { std.sys.Stdio.eprintln("bench: render error: $message"); return 1 },
+            }
+            bytes += s.len()
+            k += 1
+        }
+        i += 1
+    }
+    let ns = timer.elapsed_ns()
+    let per = ns / iters
+    let per_page = ns / (iters * n)
+    let per_bytes = bytes / iters
+    let mbps = (bytes.to_f64() / 1000000.0) / (ns.to_f64() / 1000000000.0)
+    std.sys.Stdio.write_out("btmpl site iters=${iters} pages=${n} total_ms=${ns / 1000000} ns_per_render=${per} ns_per_page=${per_page} bytes_per_render=${per_bytes} mb_per_s=${mbps}\n") catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+fn bench_run() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+    let table_iters = bench_iters("BTMPL_BENCH_TABLE_ITERS", 10000)
+    let site_iters = bench_iters("BTMPL_BENCH_SITE_ITERS", 2000)
+    let a = bench_table(table_iters)
+    if a != 0 {
+        return a
+    }
+    bench_site(site_iters)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        bench_run()
+    }
+}

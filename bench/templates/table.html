@@ -1,0 +1,6 @@
+<table class="report">
+<thead><tr><th>#</th><th>Name</th><th>Email</th><th>Score</th><th>Active</th><th>Note</th></tr></thead>
+<tbody>
+{% for row in rows %}<tr class="{% if row.active %}on{% else %}off{% endif %}"><td>{{ loop.index }}</td><td>{{ row.name }}</td><td>{{ row.email }}</td><td>{{ row.score }}</td><td>{{ "yes" if row.active else "no" }}</td><td>{{ row.note }}</td></tr>
+{% endfor %}</tbody>
+</table>

@@ -1,0 +1,144 @@
+namespace btmpl
+
+/// A parsed template. `name` and `base_dir` anchor error messages and `{% include %}` /
+/// `{% extends %}` lookups.
+pub struct Template {
+    pub name: str,
+    pub base_dir: str,
+    nodes: Vec<Node>,
+}
+
+/// Parse a template from a string. The template is named `<string>` and includes resolve
+/// relative to the current directory.
+pub fn parse(src: str) -> Template fails { Error } {
+    parse_named("<string>", src)?
+}
+
+/// Parse a template from a string with an explicit name (used in error messages).
+pub fn parse_named(name: str, src: str) -> Template fails { Error } {
+    let nodes = parse_template(src, name)?
+    Template { name: name.clone(), base_dir: ".", nodes: nodes }
+}
+
+/// Parse a template from a file; includes and extends resolve relative to the file's folder.
+pub fn parse_file(path: str) -> Template needs { std.sys.Fs } fails { Error } {
+    let src = read_template(path, path, 1, 1)?
+    let nodes = parse_template(src, path)?
+    Template { name: path.clone(), base_dir: dir_of(path), nodes: nodes }
+}
+
+pub fn Template.render(t: Template, mut ctx: Context) -> str needs { std.sys.Fs } fails { Error } {
+    let out = std.text.Builder.new()
+    let blocks: Map<str, BlockDef> = Map.new()
+    let cache: Map<str, Template> = Map.new()
+    render_template(t.nodes, t.name, t.base_dir, mut ctx, blocks, cache, mut out, 0)?
+    out.to_str()
+}
+
+/// Render with HTML autoescaping enabled (the context's own flag is left unchanged).
+pub fn Template.render_html(t: Template, ctx: Context) -> str needs { std.sys.Fs } fails { Error } {
+    let c = ctx.clone()
+    c.autoescape = true
+    t.render(mut c)?
+}
+
+/// A template environment: a root folder for template names and a parsed-template cache
+/// shared across renders. Use it when rendering the same files (and their layouts and
+/// includes) more than once. Include and extends paths resolve relative to `root`.
+pub struct Env {
+    pub autoescape: bool,
+    pub root: str,
+    cache: Map<str, Template>,
+}
+
+pub fn Env.new() -> Env {
+    Env { autoescape: false, root: ".", cache: Map.new() }
+}
+
+pub fn Env.with_autoescape(enabled: bool) -> Env {
+    Env { autoescape: enabled, root: ".", cache: Map.new() }
+}
+
+pub fn Env.with_root(root: str) -> Env {
+    Env { autoescape: false, root: root.clone(), cache: Map.new() }
+}
+
+fn Env.load_uncached(env: Env, full: str) -> Template needs { std.sys.Fs } fails { Error } {
+    let src = read_template(full, full, 1, 1)?
+    let nodes = parse_template(src, full)?
+    Template { name: full.clone(), base_dir: env.root.clone(), nodes: nodes }
+}
+
+fn Env.preload_deps(mut env: Env, nodes: Vec<Node>) -> () needs { std.sys.Fs } fails { Error } {
+    let deps: Vec<str> = []
+    collect_deps(nodes, env.root, mut deps)
+    for d in deps {
+        if env.cache.get_view(d) is .None {
+            let t = env.load_uncached(d)?
+            env.cache.insert(d.clone(), t.clone())
+            env.preload_deps(t.nodes)?
+        }
+    }
+}
+
+/// Load a template through the environment cache, preloading its layouts and includes.
+pub fn Env.get_template(mut env: Env, name: str) -> Template needs { std.sys.Fs } fails { Error } {
+    let full = resolve_path(env.root, name)
+    if env.cache.get_view(full) is .Some(t) {
+        return t.to_owned()
+    }
+    let t = env.load_uncached(full)?
+    env.cache.insert(full.clone(), t.clone())
+    env.preload_deps(t.nodes)?
+    t
+}
+
+/// Render a template file through the environment cache.
+pub fn Env.render_file(mut env: Env, name: str, mut ctx: Context) -> str needs { std.sys.Fs } fails { Error } {
+    let t = env.get_template(name)?
+    if env.autoescape {
+        ctx.autoescape = true
+    }
+    let out = std.text.Builder.new()
+    let blocks: Map<str, BlockDef> = Map.new()
+    render_template(t.nodes, t.name, env.root, mut ctx, blocks, env.cache, mut out, 0)?
+    out.to_str()
+}
+
+/// Render a template string through the environment cache (includes and extends are cached).
+pub fn Env.render_str(mut env: Env, src: str, mut ctx: Context) -> str needs { std.sys.Fs } fails { Error } {
+    let t = parse(src)?
+    if env.autoescape {
+        ctx.autoescape = true
+    }
+    let out = std.text.Builder.new()
+    let blocks: Map<str, BlockDef> = Map.new()
+    render_template(t.nodes, t.name, env.root, mut ctx, blocks, env.cache, mut out, 0)?
+    out.to_str()
+}
+
+/// Parse and render a template string.
+pub fn render_str(src: str, ctx: Context) -> str needs { std.sys.Fs } fails { Error } {
+    let t = parse(src)?
+    let c = ctx.clone()
+    t.render(mut c)?
+}
+
+/// Parse and render a template string with HTML autoescaping enabled.
+pub fn render_html(src: str, ctx: Context) -> str needs { std.sys.Fs } fails { Error } {
+    let t = parse(src)?
+    t.render_html(ctx)?
+}
+
+/// Render a template file; includes and extends resolve relative to the file's folder.
+pub fn render_file(path: str, ctx: Context) -> str needs { std.sys.Fs } fails { Error } {
+    let t = parse_file(path)?
+    let c = ctx.clone()
+    t.render(mut c)?
+}
+
+/// Render a template file with HTML autoescaping enabled.
+pub fn render_file_html(path: str, ctx: Context) -> str needs { std.sys.Fs } fails { Error } {
+    let t = parse_file(path)?
+    t.render_html(ctx)?
+}

@@ -1,0 +1,14 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+target/
+__pycache__/
+*.pyc
+bench/out/
+compat/out/
+.capy-managed.json

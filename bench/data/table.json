@@ -1,0 +1,705 @@
+{
+ "title": "Q4 Report",
+ "rows": [
+  {
+   "name": "Ada Lovelace",
+   "email": "ada.lovelace@example.com",
+   "score": 55.73,
+   "active": false,
+   "note": "ok"
+  },
+  {
+   "name": "Bob Kay",
+   "email": "bob.kay@example.com",
+   "score": 69.63,
+   "active": true,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Cam Dijkstra",
+   "email": "cam.dijkstra@example.com",
+   "score": 99.26,
+   "active": true,
+   "note": "a & b"
+  },
+  {
+   "name": "Dee Turing",
+   "email": "dee.turing@example.com",
+   "score": 74.69,
+   "active": false,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Eve Backus",
+   "email": "eve.backus@example.com",
+   "score": 75.81,
+   "active": true,
+   "note": "plain text"
+  },
+  {
+   "name": "Finn Ritchie",
+   "email": "finn.ritchie@example.com",
+   "score": 51.54,
+   "active": true,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Gus Hopper",
+   "email": "gus.hopper@example.com",
+   "score": 92.91,
+   "active": false,
+   "note": "it's fine"
+  },
+  {
+   "name": "Hana Liskov",
+   "email": "hana.liskov@example.com",
+   "score": 87.08,
+   "active": true,
+   "note": "ok"
+  },
+  {
+   "name": "Ivan Thompson",
+   "email": "ivan.thompson@example.com",
+   "score": 58.49,
+   "active": true,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Jo Knuth",
+   "email": "jo.knuth@example.com",
+   "score": 78.1,
+   "active": false,
+   "note": "a & b"
+  },
+  {
+   "name": "Kai Lovelace",
+   "email": "kai.lovelace@example.com",
+   "score": 50.0,
+   "active": true,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Lena Kay",
+   "email": "lena.kay@example.com",
+   "score": 54.13,
+   "active": true,
+   "note": "plain text"
+  },
+  {
+   "name": "Milo Dijkstra",
+   "email": "milo.dijkstra@example.com",
+   "score": 98.75,
+   "active": false,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Nia Turing",
+   "email": "nia.turing@example.com",
+   "score": 86.09,
+   "active": true,
+   "note": "it's fine"
+  },
+  {
+   "name": "Omar Backus",
+   "email": "omar.backus@example.com",
+   "score": 84.95,
+   "active": true,
+   "note": "ok"
+  },
+  {
+   "name": "Pia Ritchie",
+   "email": "pia.ritchie@example.com",
+   "score": 95.2,
+   "active": false,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Quin Hopper",
+   "email": "quin.hopper@example.com",
+   "score": 75.15,
+   "active": true,
+   "note": "a & b"
+  },
+  {
+   "name": "Rex Liskov",
+   "email": "rex.liskov@example.com",
+   "score": 98.42,
+   "active": true,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Sara Thompson",
+   "email": "sara.thompson@example.com",
+   "score": 81.94,
+   "active": false,
+   "note": "plain text"
+  },
+  {
+   "name": "Tom Knuth",
+   "email": "tom.knuth@example.com",
+   "score": 97.4,
+   "active": true,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Ada Lovelace",
+   "email": "ada.lovelace@example.com",
+   "score": 61.61,
+   "active": true,
+   "note": "it's fine"
+  },
+  {
+   "name": "Bob Kay",
+   "email": "bob.kay@example.com",
+   "score": 56.74,
+   "active": false,
+   "note": "ok"
+  },
+  {
+   "name": "Cam Dijkstra",
+   "email": "cam.dijkstra@example.com",
+   "score": 66.07,
+   "active": true,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Dee Turing",
+   "email": "dee.turing@example.com",
+   "score": 82.96,
+   "active": true,
+   "note": "a & b"
+  },
+  {
+   "name": "Eve Backus",
+   "email": "eve.backus@example.com",
+   "score": 72.99,
+   "active": false,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Finn Ritchie",
+   "email": "finn.ritchie@example.com",
+   "score": 76.05,
+   "active": true,
+   "note": "plain text"
+  },
+  {
+   "name": "Gus Hopper",
+   "email": "gus.hopper@example.com",
+   "score": 51.83,
+   "active": true,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Hana Liskov",
+   "email": "hana.liskov@example.com",
+   "score": 65.85,
+   "active": false,
+   "note": "it's fine"
+  },
+  {
+   "name": "Ivan Thompson",
+   "email": "ivan.thompson@example.com",
+   "score": 76.85,
+   "active": true,
+   "note": "ok"
+  },
+  {
+   "name": "Jo Knuth",
+   "email": "jo.knuth@example.com",
+   "score": 99.75,
+   "active": true,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Kai Lovelace",
+   "email": "kai.lovelace@example.com",
+   "score": 58.12,
+   "active": false,
+   "note": "a & b"
+  },
+  {
+   "name": "Lena Kay",
+   "email": "lena.kay@example.com",
+   "score": 79.79,
+   "active": true,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Milo Dijkstra",
+   "email": "milo.dijkstra@example.com",
+   "score": 69.17,
+   "active": true,
+   "note": "plain text"
+  },
+  {
+   "name": "Nia Turing",
+   "email": "nia.turing@example.com",
+   "score": 60.22,
+   "active": false,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Omar Backus",
+   "email": "omar.backus@example.com",
+   "score": 90.69,
+   "active": true,
+   "note": "it's fine"
+  },
+  {
+   "name": "Pia Ritchie",
+   "email": "pia.ritchie@example.com",
+   "score": 54.53,
+   "active": true,
+   "note": "ok"
+  },
+  {
+   "name": "Quin Hopper",
+   "email": "quin.hopper@example.com",
+   "score": 51.72,
+   "active": false,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Rex Liskov",
+   "email": "rex.liskov@example.com",
+   "score": 91.51,
+   "active": true,
+   "note": "a & b"
+  },
+  {
+   "name": "Sara Thompson",
+   "email": "sara.thompson@example.com",
+   "score": 90.97,
+   "active": true,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Tom Knuth",
+   "email": "tom.knuth@example.com",
+   "score": 98.33,
+   "active": false,
+   "note": "plain text"
+  },
+  {
+   "name": "Ada Lovelace",
+   "email": "ada.lovelace@example.com",
+   "score": 81.96,
+   "active": true,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Bob Kay",
+   "email": "bob.kay@example.com",
+   "score": 83.5,
+   "active": true,
+   "note": "it's fine"
+  },
+  {
+   "name": "Cam Dijkstra",
+   "email": "cam.dijkstra@example.com",
+   "score": 85.06,
+   "active": false,
+   "note": "ok"
+  },
+  {
+   "name": "Dee Turing",
+   "email": "dee.turing@example.com",
+   "score": 74.01,
+   "active": true,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Eve Backus",
+   "email": "eve.backus@example.com",
+   "score": 71.25,
+   "active": true,
+   "note": "a & b"
+  },
+  {
+   "name": "Finn Ritchie",
+   "email": "finn.ritchie@example.com",
+   "score": 54.04,
+   "active": false,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Gus Hopper",
+   "email": "gus.hopper@example.com",
+   "score": 85.27,
+   "active": true,
+   "note": "plain text"
+  },
+  {
+   "name": "Hana Liskov",
+   "email": "hana.liskov@example.com",
+   "score": 61.28,
+   "active": true,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Ivan Thompson",
+   "email": "ivan.thompson@example.com",
+   "score": 87.21,
+   "active": false,
+   "note": "it's fine"
+  },
+  {
+   "name": "Jo Knuth",
+   "email": "jo.knuth@example.com",
+   "score": 60.8,
+   "active": true,
+   "note": "ok"
+  },
+  {
+   "name": "Kai Lovelace",
+   "email": "kai.lovelace@example.com",
+   "score": 68.2,
+   "active": true,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Lena Kay",
+   "email": "lena.kay@example.com",
+   "score": 50.04,
+   "active": false,
+   "note": "a & b"
+  },
+  {
+   "name": "Milo Dijkstra",
+   "email": "milo.dijkstra@example.com",
+   "score": 99.97,
+   "active": true,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Nia Turing",
+   "email": "nia.turing@example.com",
+   "score": 80.75,
+   "active": true,
+   "note": "plain text"
+  },
+  {
+   "name": "Omar Backus",
+   "email": "omar.backus@example.com",
+   "score": 63.22,
+   "active": false,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Pia Ritchie",
+   "email": "pia.ritchie@example.com",
+   "score": 66.32,
+   "active": true,
+   "note": "it's fine"
+  },
+  {
+   "name": "Quin Hopper",
+   "email": "quin.hopper@example.com",
+   "score": 91.35,
+   "active": true,
+   "note": "ok"
+  },
+  {
+   "name": "Rex Liskov",
+   "email": "rex.liskov@example.com",
+   "score": 74.64,
+   "active": false,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Sara Thompson",
+   "email": "sara.thompson@example.com",
+   "score": 66.92,
+   "active": true,
+   "note": "a & b"
+  },
+  {
+   "name": "Tom Knuth",
+   "email": "tom.knuth@example.com",
+   "score": 63.2,
+   "active": true,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Ada Lovelace",
+   "email": "ada.lovelace@example.com",
+   "score": 88.37,
+   "active": false,
+   "note": "plain text"
+  },
+  {
+   "name": "Bob Kay",
+   "email": "bob.kay@example.com",
+   "score": 93.96,
+   "active": true,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Cam Dijkstra",
+   "email": "cam.dijkstra@example.com",
+   "score": 57.01,
+   "active": true,
+   "note": "it's fine"
+  },
+  {
+   "name": "Dee Turing",
+   "email": "dee.turing@example.com",
+   "score": 97.03,
+   "active": false,
+   "note": "ok"
+  },
+  {
+   "name": "Eve Backus",
+   "email": "eve.backus@example.com",
+   "score": 64.5,
+   "active": true,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Finn Ritchie",
+   "email": "finn.ritchie@example.com",
+   "score": 85.77,
+   "active": true,
+   "note": "a & b"
+  },
+  {
+   "name": "Gus Hopper",
+   "email": "gus.hopper@example.com",
+   "score": 86.44,
+   "active": false,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Hana Liskov",
+   "email": "hana.liskov@example.com",
+   "score": 83.49,
+   "active": true,
+   "note": "plain text"
+  },
+  {
+   "name": "Ivan Thompson",
+   "email": "ivan.thompson@example.com",
+   "score": 92.01,
+   "active": true,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Jo Knuth",
+   "email": "jo.knuth@example.com",
+   "score": 60.11,
+   "active": false,
+   "note": "it's fine"
+  },
+  {
+   "name": "Kai Lovelace",
+   "email": "kai.lovelace@example.com",
+   "score": 64.8,
+   "active": true,
+   "note": "ok"
+  },
+  {
+   "name": "Lena Kay",
+   "email": "lena.kay@example.com",
+   "score": 55.75,
+   "active": true,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Milo Dijkstra",
+   "email": "milo.dijkstra@example.com",
+   "score": 59.33,
+   "active": false,
+   "note": "a & b"
+  },
+  {
+   "name": "Nia Turing",
+   "email": "nia.turing@example.com",
+   "score": 88.46,
+   "active": true,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Omar Backus",
+   "email": "omar.backus@example.com",
+   "score": 77.42,
+   "active": true,
+   "note": "plain text"
+  },
+  {
+   "name": "Pia Ritchie",
+   "email": "pia.ritchie@example.com",
+   "score": 99.36,
+   "active": false,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Quin Hopper",
+   "email": "quin.hopper@example.com",
+   "score": 88.45,
+   "active": true,
+   "note": "it's fine"
+  },
+  {
+   "name": "Rex Liskov",
+   "email": "rex.liskov@example.com",
+   "score": 96.76,
+   "active": true,
+   "note": "ok"
+  },
+  {
+   "name": "Sara Thompson",
+   "email": "sara.thompson@example.com",
+   "score": 97.39,
+   "active": false,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Tom Knuth",
+   "email": "tom.knuth@example.com",
+   "score": 92.72,
+   "active": true,
+   "note": "a & b"
+  },
+  {
+   "name": "Ada Lovelace",
+   "email": "ada.lovelace@example.com",
+   "score": 90.87,
+   "active": true,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Bob Kay",
+   "email": "bob.kay@example.com",
+   "score": 53.59,
+   "active": false,
+   "note": "plain text"
+  },
+  {
+   "name": "Cam Dijkstra",
+   "email": "cam.dijkstra@example.com",
+   "score": 94.49,
+   "active": true,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Dee Turing",
+   "email": "dee.turing@example.com",
+   "score": 79.81,
+   "active": true,
+   "note": "it's fine"
+  },
+  {
+   "name": "Eve Backus",
+   "email": "eve.backus@example.com",
+   "score": 87.11,
+   "active": false,
+   "note": "ok"
+  },
+  {
+   "name": "Finn Ritchie",
+   "email": "finn.ritchie@example.com",
+   "score": 86.84,
+   "active": true,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Gus Hopper",
+   "email": "gus.hopper@example.com",
+   "score": 53.47,
+   "active": true,
+   "note": "a & b"
+  },
+  {
+   "name": "Hana Liskov",
+   "email": "hana.liskov@example.com",
+   "score": 98.52,
+   "active": false,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Ivan Thompson",
+   "email": "ivan.thompson@example.com",
+   "score": 86.22,
+   "active": true,
+   "note": "plain text"
+  },
+  {
+   "name": "Jo Knuth",
+   "email": "jo.knuth@example.com",
+   "score": 67.38,
+   "active": true,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Kai Lovelace",
+   "email": "kai.lovelace@example.com",
+   "score": 97.98,
+   "active": false,
+   "note": "it's fine"
+  },
+  {
+   "name": "Lena Kay",
+   "email": "lena.kay@example.com",
+   "score": 73.98,
+   "active": true,
+   "note": "ok"
+  },
+  {
+   "name": "Milo Dijkstra",
+   "email": "milo.dijkstra@example.com",
+   "score": 86.58,
+   "active": true,
+   "note": "needs <review>"
+  },
+  {
+   "name": "Nia Turing",
+   "email": "nia.turing@example.com",
+   "score": 79.27,
+   "active": false,
+   "note": "a & b"
+  },
+  {
+   "name": "Omar Backus",
+   "email": "omar.backus@example.com",
+   "score": 71.47,
+   "active": true,
+   "note": "\"quoted\""
+  },
+  {
+   "name": "Pia Ritchie",
+   "email": "pia.ritchie@example.com",
+   "score": 90.18,
+   "active": true,
+   "note": "plain text"
+  },
+  {
+   "name": "Quin Hopper",
+   "email": "quin.hopper@example.com",
+   "score": 84.58,
+   "active": false,
+   "note": "x < y > z"
+  },
+  {
+   "name": "Rex Liskov",
+   "email": "rex.liskov@example.com",
+   "score": 66.04,
+   "active": true,
+   "note": "it's fine"
+  },
+  {
+   "name": "Sara Thompson",
+   "email": "sara.thompson@example.com",
+   "score": 88.39,
+   "active": true,
+   "note": "ok"
+  },
+  {
+   "name": "Tom Knuth",
+   "email": "tom.knuth@example.com",
+   "score": 78.19,
+   "active": false,
+   "note": "needs <review>"
+  }
+ ]
+}

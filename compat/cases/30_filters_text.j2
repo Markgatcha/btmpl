@@ -1,0 +1,1 @@
+{{ 'a\nb\nc' | indent }}|{{ 'a\nb\nc' | indent(2, true) }}|{{ 'a\n\nb' | indent(2, false, true) }}|{{ 'foo bar baz qux' | truncate(9) }}|{{ 'foo bar baz qux' | truncate(9, true) }}|{{ 'foo bar baz qux' | truncate(11) }}|{{ 'foo bar baz qux' | truncate(11, false, '...', 0) }}|{{ 'one two  three' | wordcount }}

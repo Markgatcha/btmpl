@@ -1,0 +1,513 @@
+namespace btmpl
+
+@derive(Copy, Eq)
+pub enum TokKind {
+    Text,
+    VarOpen,
+    VarClose,
+    StmtOpen,
+    StmtClose,
+    Ident,
+    Int,
+    Float,
+    Str,
+    Op,
+    Eof,
+}
+
+pub struct Token {
+    pub kind: TokKind,
+    pub text: str,
+    pub line: u64,
+    pub col: u64,
+}
+
+struct Lexer {
+    src: str,
+    tpl: str,
+    pos: u64,
+    line: u64,
+    col: u64,
+    strip_next: bool,
+    tokens: Vec<Token>,
+}
+
+fn is_ident_start(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+fn is_ident_char(c: u8) -> bool {
+    is_ident_start(c) || (c >= '0' && c <= '9')
+}
+
+fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+fn is_space(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+fn lex_fail(l: Lexer, line: u64, col: u64, message: str) -> Error {
+    Error { message: message.clone(), template: l.tpl.clone(), line: line, col: col }
+}
+
+fn lex_advance(mut l: Lexer, n: u64) {
+    let i: u64 = 0
+    while i < n && l.pos < l.src.len() {
+        if l.src.byte(l.pos) == '\n' {
+            l.line += 1
+            l.col = 1
+        } else {
+            l.col += 1
+        }
+        l.pos += 1
+        i += 1
+    }
+}
+
+fn push_tok(mut l: Lexer, move kind: TokKind, move text: str, line: u64, col: u64) {
+    l.tokens.push(Token { kind: kind, text: text, line: line, col: col })
+}
+
+fn skip_ws(mut l: Lexer) {
+    while l.pos < l.src.len() && is_space(l.src.byte(l.pos)) {
+        lex_advance(mut l, 1)
+    }
+}
+
+fn find_tag(src: str, from: u64) -> Option<u64> {
+    let i = from
+    let n = src.len()
+    while i + 1 < n {
+        if src.byte(i) == '{' {
+            let c = src.byte(i + 1)
+            if c == '{' || c == '%' || c == '#' {
+                return .Some(i)
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+fn hex_val(c: u8) -> i64 {
+    if c >= '0' && c <= '9' { (c - '0').to_i64() }
+    else if c >= 'a' && c <= 'f' { (c - 'a').to_i64() + 10 }
+    else if c >= 'A' && c <= 'F' { (c - 'A').to_i64() + 10 }
+    else { -1 }
+}
+
+fn read_hex(mut l: Lexer, count: u64) -> u32 fails { Error } {
+    let v: u32 = 0
+    let i: u64 = 0
+    while i < count {
+        if l.pos >= l.src.len() {
+            fail lex_fail(l, l.line, l.col, "unterminated escape sequence")
+        }
+        let d = hex_val(l.src.byte(l.pos))
+        if d < 0 {
+            fail lex_fail(l, l.line, l.col, "invalid hex digit in escape sequence")
+        }
+        v = (v << 4) | d.to_u32()
+        lex_advance(mut l, 1)
+        i += 1
+    }
+    v
+}
+
+fn lex_string(mut l: Lexer) -> str fails { Error } {
+    let start_line = l.line
+    let start_col = l.col
+    let quote = l.src.byte(l.pos)
+    lex_advance(mut l, 1)
+    let b = std.text.Builder.new()
+    while true {
+        if l.pos >= l.src.len() {
+            fail lex_fail(l, start_line, start_col, "unterminated string literal")
+        }
+        let c = l.src.byte(l.pos)
+        if c == quote {
+            lex_advance(mut l, 1)
+            return b.to_str()
+        }
+        if c == '\\' {
+            lex_advance(mut l, 1)
+            if l.pos >= l.src.len() {
+                fail lex_fail(l, start_line, start_col, "unterminated string literal")
+            }
+            let e = l.src.byte(l.pos)
+            lex_advance(mut l, 1)
+            if e == 'n' {
+                b.push_byte('\n')
+            } else if e == 't' {
+                b.push_byte('\t')
+            } else if e == 'r' {
+                b.push_byte('\r')
+            } else if e == '\\' {
+                b.push_byte('\\')
+            } else if e == '\'' {
+                b.push_byte('\'')
+            } else if e == '"' {
+                b.push_byte('"')
+            } else if e == 'b' {
+                b.push_byte(8)
+            } else if e == 'f' {
+                b.push_byte(12)
+            } else if e == '0' {
+                b.push_byte(0)
+            } else if e == 'a' {
+                b.push_byte(7)
+            } else if e == 'v' {
+                b.push_byte(11)
+            } else if e == 'x' {
+                let cp = read_hex(mut l, 2)?
+                b.push_scalar(cp)
+            } else if e == 'u' {
+                let cp = read_hex(mut l, 4)?
+                b.push_scalar(cp)
+            } else if e == 'U' {
+                let cp = read_hex(mut l, 8)?
+                b.push_scalar(cp)
+            } else if e == '\n' {
+                // line continuation: nothing
+            } else {
+                b.push_byte('\\')
+                if e < 128 {
+                    b.push_byte(e)
+                } else {
+                    b.push_scalar(e.to_u32())
+                }
+            }
+        } else {
+            let run_start = l.pos
+            while l.pos < l.src.len() {
+                let d = l.src.byte(l.pos)
+                if d == quote || d == '\\' {
+                    break
+                }
+                lex_advance(mut l, 1)
+            }
+            b.push_str_range(l.src, run_start, l.pos - run_start)
+        }
+    }
+    b.to_str()
+}
+
+fn lex_number(mut l: Lexer) -> Token fails { Error } {
+    let start = l.pos
+    let line = l.line
+    let col = l.col
+    let n = l.src.len()
+    let is_float = false
+    if l.src.byte(l.pos) == '0' && l.pos + 1 < n {
+        let c1 = l.src.byte(l.pos + 1)
+        if c1 == 'x' || c1 == 'X' || c1 == 'o' || c1 == 'O' || c1 == 'b' || c1 == 'B' {
+            lex_advance(mut l, 2)
+            while l.pos < n {
+                let d = l.src.byte(l.pos)
+                if is_ident_char(d) {
+                    lex_advance(mut l, 1)
+                } else {
+                    break
+                }
+            }
+            return Token { kind: TokKind.Int, text: l.src[start..l.pos].clone(), line: line, col: col }
+        }
+    }
+    while l.pos < n && is_digit(l.src.byte(l.pos)) {
+        lex_advance(mut l, 1)
+    }
+    if l.pos + 1 < n && l.src.byte(l.pos) == '.' && is_digit(l.src.byte(l.pos + 1)) {
+        is_float = true
+        lex_advance(mut l, 1)
+        while l.pos < n && is_digit(l.src.byte(l.pos)) {
+            lex_advance(mut l, 1)
+        }
+    }
+    if l.pos < n && (l.src.byte(l.pos) == 'e' || l.src.byte(l.pos) == 'E') {
+        let j = l.pos + 1
+        if j < n && (l.src.byte(j) == '+' || l.src.byte(j) == '-') {
+            j += 1
+        }
+        if j < n && is_digit(l.src.byte(j)) {
+            is_float = true
+            lex_advance(mut l, j - l.pos)
+            while l.pos < n && is_digit(l.src.byte(l.pos)) {
+                lex_advance(mut l, 1)
+            }
+        }
+    }
+    let kind = if is_float { TokKind.Float } else { TokKind.Int }
+    Token { kind: kind, text: l.src[start..l.pos].clone(), line: line, col: col }
+}
+
+fn lex_expr_until(mut l: Lexer, is_var: bool) fails { Error } {
+    let n = l.src.len()
+    while true {
+        skip_ws(mut l)
+        if l.pos >= n {
+            let close = if is_var { "}}" } else { "%}" }
+            fail lex_fail(l, l.line, l.col, "unexpected end of template, expected '$close'")
+        }
+        let line = l.line
+        let col = l.col
+        let c = l.src.byte(l.pos)
+        let c1: u8 = if l.pos + 1 < n { l.src.byte(l.pos + 1) } else { 0 }
+        let c2: u8 = if l.pos + 2 < n { l.src.byte(l.pos + 2) } else { 0 }
+        if is_var {
+            if c == '}' && c1 == '}' {
+                push_tok(mut l, TokKind.VarClose, "", line, col)
+                lex_advance(mut l, 2)
+                return
+            }
+            if c == '-' && c1 == '}' && c2 == '}' {
+                push_tok(mut l, TokKind.VarClose, "", line, col)
+                lex_advance(mut l, 3)
+                l.strip_next = true
+                return
+            }
+        } else {
+            if c == '%' && c1 == '}' {
+                push_tok(mut l, TokKind.StmtClose, "", line, col)
+                lex_advance(mut l, 2)
+                return
+            }
+            if c == '-' && c1 == '%' && c2 == '}' {
+                push_tok(mut l, TokKind.StmtClose, "", line, col)
+                lex_advance(mut l, 3)
+                l.strip_next = true
+                return
+            }
+        }
+        if is_ident_start(c) {
+            let start = l.pos
+            while l.pos < n && is_ident_char(l.src.byte(l.pos)) {
+                lex_advance(mut l, 1)
+            }
+            push_tok(mut l, TokKind.Ident, l.src[start..l.pos].clone(), line, col)
+        } else if is_digit(c) {
+            let tok = lex_number(mut l)?
+            l.tokens.push(move tok)
+        } else if c == '"' || c == '\'' {
+            let s = lex_string(mut l)?
+            push_tok(mut l, TokKind.Str, move s, line, col)
+        } else if c == '=' && c1 == '=' {
+            push_tok(mut l, TokKind.Op, "==", line, col)
+            lex_advance(mut l, 2)
+        } else if c == '!' && c1 == '=' {
+            push_tok(mut l, TokKind.Op, "!=", line, col)
+            lex_advance(mut l, 2)
+        } else if c == '<' && c1 == '=' {
+            push_tok(mut l, TokKind.Op, "<=", line, col)
+            lex_advance(mut l, 2)
+        } else if c == '>' && c1 == '=' {
+            push_tok(mut l, TokKind.Op, ">=", line, col)
+            lex_advance(mut l, 2)
+        } else if c == '/' && c1 == '/' {
+            push_tok(mut l, TokKind.Op, "//", line, col)
+            lex_advance(mut l, 2)
+        } else if c == '*' && c1 == '*' {
+            push_tok(mut l, TokKind.Op, "**", line, col)
+            lex_advance(mut l, 2)
+        } else if c == '+' || c == '-' || c == '*' || c == '/' || c == '%' || c == '~' || c == '<' || c == '>' || c == '=' || c == '|' || c == '.' || c == ',' || c == ':' || c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' {
+            let s = l.src[l.pos..l.pos + 1].clone()
+            push_tok(mut l, TokKind.Op, move s, line, col)
+            lex_advance(mut l, 1)
+        } else {
+            let ch = std.text.from_scalar(c.to_u32())
+            fail lex_fail(l, line, col, "unexpected character '$ch'")
+        }
+    }
+}
+
+fn match_word(src: str, at: u64, word: str) -> bool {
+    if at + word.len() > src.len() {
+        return false
+    }
+    let i: u64 = 0
+    while i < word.len() {
+        if src.byte(at + i) != word.byte(i) {
+            return false
+        }
+        i += 1
+    }
+    if at + word.len() < src.len() && is_ident_char(src.byte(at + word.len())) {
+        return false
+    }
+    true
+}
+
+/// Match `{%[-]? \s* endraw \s* [-]? %}` at `at`; returns (tag_end, trim_left, trim_right).
+fn match_endraw(src: str, at: u64) -> Option<(u64, bool, bool)> {
+    let n = src.len()
+    if at + 1 >= n || src.byte(at) != '{' || src.byte(at + 1) != '%' {
+        return .None
+    }
+    let i = at + 2
+    let trim_left = false
+    if i < n && src.byte(i) == '-' {
+        trim_left = true
+        i += 1
+    }
+    while i < n && is_space(src.byte(i)) {
+        i += 1
+    }
+    if !match_word(src, i, "endraw") {
+        return .None
+    }
+    i += 6
+    while i < n && is_space(src.byte(i)) {
+        i += 1
+    }
+    let trim_right = false
+    if i < n && src.byte(i) == '-' {
+        trim_right = true
+        i += 1
+    }
+    if i + 1 < n && src.byte(i) == '%' && src.byte(i + 1) == '}' {
+        return .Some((i + 2, trim_left, trim_right))
+    }
+    .None
+}
+
+/// If the source at `l.pos` starts with `{% raw %}` (with optional `-` markers), consume the
+/// whole raw block and emit its body as a Text token. Returns false when this is not a raw tag.
+fn try_raw(mut l: Lexer) -> bool fails { Error } {
+    let src = l.src
+    let n = src.len()
+    let at = l.pos
+    if at + 1 >= n || src.byte(at) != '{' || src.byte(at + 1) != '%' {
+        return false
+    }
+    let i = at + 2
+    if i < n && src.byte(i) == '-' {
+        i += 1
+    }
+    while i < n && is_space(src.byte(i)) {
+        i += 1
+    }
+    if !match_word(src, i, "raw") {
+        return false
+    }
+    i += 3
+    while i < n && is_space(src.byte(i)) {
+        i += 1
+    }
+    let open_trim_right = false
+    if i < n && src.byte(i) == '-' {
+        open_trim_right = true
+        i += 1
+    }
+    if !(i + 1 < n && src.byte(i) == '%' && src.byte(i + 1) == '}') {
+        return false
+    }
+    let body_start = i + 2
+    // find the matching endraw tag
+    let j = body_start
+    let found: Option<(u64, u64, bool, bool)> = .None
+    while j + 1 < n {
+        if src.byte(j) == '{' && src.byte(j + 1) == '%' {
+            if match_endraw(src, j) is .Some(pat) {
+                let (tag_end, trim_left, trim_right) = pat
+                found = .Some((j, tag_end, trim_left, trim_right))
+                break
+            }
+        }
+        j += 1
+    }
+    if found is .None {
+        fail lex_fail(l, l.line, l.col, "unclosed raw block, expected '{% endraw %}'")
+    }
+    let (body_end, tag_end, end_trim_left, end_trim_right) = found ?? (body_start, body_start, false, false)
+    let body_line = l.line
+    let body_col = l.col
+    lex_advance(mut l, body_start - l.pos)
+    let raw_text = src[body_start..body_end]
+    let text = if open_trim_right { std.text.trim_start(raw_text) } else { raw_text }
+    let text = if end_trim_left { std.text.trim_end(text) } else { text }
+    if !text.is_empty() {
+        push_tok(mut l, TokKind.Text, text.clone(), body_line, body_col)
+    }
+    lex_advance(mut l, tag_end - l.pos)
+    if end_trim_right {
+        l.strip_next = true
+    }
+    true
+}
+
+pub fn lex(src: str, tpl: str) -> Vec<Token> fails { Error } {
+    let l = Lexer {
+        src: src.clone(),
+        tpl: tpl.clone(),
+        pos: 0,
+        line: 1,
+        col: 1,
+        strip_next: false,
+        tokens: [],
+    }
+    let n = src.len()
+    while l.pos < n {
+        let tag = find_tag(src, l.pos)
+        let text_end = tag ?? n
+        if text_end > l.pos {
+            let raw = src[l.pos..text_end]
+            let trim_left = false
+            if tag is .Some(t) {
+                if t + 2 < n && src.byte(t + 2) == '-' {
+                    trim_left = true
+                }
+            }
+            let text = if l.strip_next { std.text.trim_start(raw) } else { raw }
+            let text = if trim_left { std.text.trim_end(text) } else { text }
+            l.strip_next = false
+            if !text.is_empty() {
+                push_tok(mut l, TokKind.Text, text.clone(), l.line, l.col)
+            }
+            lex_advance(mut l, text_end - l.pos)
+        }
+        if tag is .None {
+            break
+        }
+        let t = l.pos
+        let line = l.line
+        let col = l.col
+        let c1 = src.byte(t + 1)
+        if c1 == '{' {
+            let trim = t + 2 < n && src.byte(t + 2) == '-'
+            push_tok(mut l, TokKind.VarOpen, "", line, col)
+            lex_advance(mut l, if trim { 3 } else { 2 })
+            lex_expr_until(mut l, true)?
+        } else if c1 == '%' {
+            if try_raw(mut l)? {
+                continue
+            }
+            let trim = t + 2 < n && src.byte(t + 2) == '-'
+            push_tok(mut l, TokKind.StmtOpen, "", line, col)
+            lex_advance(mut l, if trim { 3 } else { 2 })
+            lex_expr_until(mut l, false)?
+        } else {
+            // comment: find "#}"
+            let j = t + 2
+            let close: Option<u64> = .None
+            while j + 1 < n {
+                if src.byte(j) == '#' && src.byte(j + 1) == '}' {
+                    close = .Some(j)
+                    break
+                }
+                j += 1
+            }
+            if close is .None {
+                fail lex_fail(l, line, col, "unclosed comment, expected '#}'")
+            }
+            let at = close ?? j
+            let trim_right = at > t + 2 && src.byte(at - 1) == '-'
+            lex_advance(mut l, at + 2 - l.pos)
+            if trim_right {
+                l.strip_next = true
+            }
+        }
+    }
+    push_tok(mut l, TokKind.Eof, "", l.line, l.col)
+    l.tokens
+}

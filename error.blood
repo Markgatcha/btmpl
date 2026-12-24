@@ -1,0 +1,28 @@
+namespace btmpl
+
+/// A template error: parse or render failure with the template name and 1-based line/column.
+pub struct Error {
+    pub message: str,
+    pub template: str,
+    pub line: u64,
+    pub col: u64,
+}
+
+pub fn Error.new(message: str, template: str, line: u64, col: u64) -> Error {
+    Error { message: message.clone(), template: template.clone(), line: line, col: col }
+}
+
+/// `template:line:col: message` (or `line:col: message` when the template has no name).
+pub fn Error.format(e: Error) -> str {
+    if e.template.is_empty() {
+        "${e.line}:${e.col}: ${e.message}"
+    } else {
+        "${e.template}:${e.line}:${e.col}: ${e.message}"
+    }
+}
+
+impl std.Show for Error {
+    fn show(e: Error, mut out: str) {
+        std.text.push(mut out, e.format())
+    }
+}

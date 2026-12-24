@@ -1,0 +1,1391 @@
+namespace btmpl
+
+fn ferr(tpl: str, line: u64, col: u64, message: str) -> Error {
+    Error { message: message.clone(), template: tpl.clone(), line: line, col: col }
+}
+
+fn kwarg(kwargs: Vec<(str, Value)>, name: str) -> Option<Value> {
+    for (k, v) in kwargs {
+        if k == name {
+            return .Some(v.clone())
+        }
+    }
+    .None
+}
+
+fn opt_or(move a: Option<Value>, move b: Option<Value>) -> Option<Value> {
+    if a is .Some(x) {
+        .Some(x)
+    } else {
+        b
+    }
+}
+
+fn arg_at(args: Vec<Value>, i: u64) -> Option<Value> {
+    if i < args.len() {
+        .Some(args[i].clone())
+    } else {
+        .None
+    }
+}
+
+fn opt_bool(v: Option<Value>, fallback: bool) -> bool {
+    if v is .Some(x) {
+        Value.is_truthy(x)
+    } else {
+        fallback
+    }
+}
+
+fn opt_i64(v: Option<Value>, fallback: i64) -> i64 {
+    if v is .Some(x) {
+        if x is Value.Int { value } {
+            return value
+        }
+        if x is Value.Float { value } {
+            return value.to_i64()
+        }
+        if x is Value.Bool { value } {
+            return if value { 1 } else { 0 }
+        }
+    }
+    fallback
+}
+
+fn opt_str(v: Option<Value>, fallback: str) -> str {
+    if v is .Some(x) {
+        Value.to_display(x)
+    } else {
+        fallback.clone()
+    }
+}
+
+fn as_text_value(v: Value) -> Option<view str> {
+    match v {
+        Value.Str { value } => .Some(value),
+        Value.Safe { value } => .Some(value),
+        _ => .None,
+    }
+}
+
+fn own_str(s: view str) -> str {
+    let b = std.text.Builder.new()
+    b.push_str(s)
+    b.to_str()
+}
+
+fn soft_str(v: Value) -> str {
+    Value.to_display(v)
+}
+
+fn upper_scalar(c: u32) -> u32 {
+    if c >= 'a' && c <= 'z' {
+        return c - 32
+    }
+    if c >= 0xE0 && c <= 0xF6 {
+        return c - 32
+    }
+    if c >= 0xF8 && c <= 0xFE {
+        return c - 32
+    }
+    if c == 0xFF {
+        return 0x178
+    }
+    if c >= 0x100 && c <= 0x137 && c % 2 == 1 {
+        return c - 1
+    }
+    if c >= 0x139 && c <= 0x148 && c % 2 == 0 {
+        return c - 1
+    }
+    if c >= 0x14A && c <= 0x177 && c % 2 == 1 {
+        return c - 1
+    }
+    if c >= 0x179 && c <= 0x17E && c % 2 == 0 {
+        return c - 1
+    }
+    if c >= 0x3B1 && c <= 0x3C9 {
+        return c - 32
+    }
+    if c == 0x3C2 {
+        return 0x3A3
+    }
+    if c >= 0x430 && c <= 0x44F {
+        return c - 32
+    }
+    if c >= 0x450 && c <= 0x45F {
+        return c - 80
+    }
+    c
+}
+
+fn lower_scalar(c: u32) -> u32 {
+    if c >= 'A' && c <= 'Z' {
+        return c + 32
+    }
+    if c >= 0xC0 && c <= 0xD6 {
+        return c + 32
+    }
+    if c >= 0xD8 && c <= 0xDE {
+        return c + 32
+    }
+    if c == 0x178 {
+        return 0xFF
+    }
+    if c >= 0x100 && c <= 0x137 && c % 2 == 0 {
+        return c + 1
+    }
+    if c >= 0x139 && c <= 0x148 && c % 2 == 1 {
+        return c + 1
+    }
+    if c >= 0x14A && c <= 0x177 && c % 2 == 0 {
+        return c + 1
+    }
+    if c >= 0x179 && c <= 0x17E && c % 2 == 1 {
+        return c + 1
+    }
+    if c >= 0x391 && c <= 0x3A9 {
+        return c + 32
+    }
+    if c >= 0x410 && c <= 0x42F {
+        return c + 32
+    }
+    if c >= 0x400 && c <= 0x40F {
+        return c + 80
+    }
+    c
+}
+
+fn ascii_upper(s: str) -> str {
+    let b = std.text.Builder.new()
+    for c in s.chars() {
+        b.push_scalar(upper_scalar(c))
+    }
+    b.to_str()
+}
+
+fn ascii_lower(s: str) -> str {
+    let b = std.text.Builder.new()
+    for c in s.chars() {
+        b.push_scalar(lower_scalar(c))
+    }
+    b.to_str()
+}
+
+fn is_word_delim(c: u8) -> bool {
+    c == '-' || c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\x0b' || c == '\x0c' || c == '(' || c == '{' || c == '[' || c == '<'
+}
+
+fn title_case(s: str) -> str {
+    let b = std.text.Builder.new()
+    let start: u64 = 0
+    let at_start = true
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if is_word_delim(c) {
+            at_start = true
+        } else if at_start {
+            if c >= 'a' && c <= 'z' {
+                if i > start {
+                    b.push_str_range(s, start, i - start)
+                }
+                b.push_byte(c - 32)
+                start = i + 1
+            }
+            at_start = false
+        } else {
+            if c >= 'A' && c <= 'Z' {
+                if i > start {
+                    b.push_str_range(s, start, i - start)
+                }
+                b.push_byte(c + 32)
+                start = i + 1
+            }
+        }
+        i += 1
+    }
+    if start < s.len() {
+        b.push_str_range(s, start, s.len() - start)
+    }
+    b.to_str()
+}
+
+fn capitalize_str(s: str) -> str {
+    let b = std.text.Builder.new()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if i == 0 {
+            if c >= 'a' && c <= 'z' {
+                b.push_byte(c - 32)
+                start = 1
+            }
+        } else if c >= 'A' && c <= 'Z' {
+            if i > start {
+                b.push_str_range(s, start, i - start)
+            }
+            b.push_byte(c + 32)
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < s.len() {
+        b.push_str_range(s, start, s.len() - start)
+    }
+    b.to_str()
+}
+
+fn is_ws(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\x0b' || c == '\x0c'
+}
+
+fn byte_in(chars: str, c: u8) -> bool {
+    let i: u64 = 0
+    while i < chars.len() {
+        if chars.byte(i) == c {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+fn trim_chars(s: str, chars: str) -> str {
+    let start: u64 = 0
+    let end = s.len()
+    if chars.is_empty() {
+        while start < end && is_ws(s.byte(start)) {
+            start += 1
+        }
+        while end > start && is_ws(s.byte(end - 1)) {
+            end -= 1
+        }
+    } else {
+        while start < end && byte_in(chars, s.byte(start)) {
+            start += 1
+        }
+        while end > start && byte_in(chars, s.byte(end - 1)) {
+            end -= 1
+        }
+    }
+    s[start..end].clone()
+}
+
+fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() {
+        n += 1
+    }
+    n
+}
+
+fn chars_to_list(s: str) -> Vec<Value> {
+    let out: Vec<Value> = []
+    for c in s.chars() {
+        let b = std.text.Builder.new()
+        b.push_scalar(c)
+        out.push(Value.Str { value: b.to_str() })
+    }
+    out
+}
+
+fn split_chars(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in s.chars() {
+        let b = std.text.Builder.new()
+        b.push_scalar(c)
+        out.push(b.to_str())
+    }
+    out
+}
+
+fn reverse_str(s: str) -> str {
+    let cs = split_chars(s)
+    let b = std.text.Builder.new()
+    let i = cs.len()
+    while i > 0 {
+        i -= 1
+        b.push_str(cs[i])
+    }
+    b.to_str()
+}
+
+fn to_list(v: Value, tpl: str, line: u64, col: u64) -> Vec<Value> fails { Error } {
+    match v {
+        Value.List { items } => {
+            let out: Vec<Value> = []
+            for x in items {
+                out.push(x.clone())
+            }
+            out
+        }
+        Value.Map { entries } => {
+            let out: Vec<Value> = []
+            for k in entries.keys_view() {
+                out.push(Value.Str { value: k.clone() })
+            }
+            out
+        }
+        Value.Str { value } => chars_to_list(value),
+        Value.Safe { value } => chars_to_list(value),
+        _ => fail ferr(tpl, line, col, "value of type '${v.type_name()}' is not iterable"),
+    }
+}
+
+fn attr_path(item: Value, path: str) -> Value {
+    let cur = item.clone()
+    let rest = path.clone()
+    while true {
+        if rest.is_empty() {
+            return cur
+        }
+        let dot = rest.find(".") catch { std.NotFound { .. } => rest.len() }
+        let part = rest[0..dot].clone()
+        let next: Value = .Undefined
+        if cur is Value.Map { entries } {
+            if entries.get_view(part) is .Some(x) {
+                next = x.to_owned()
+            }
+        } else if cur is Value.Loop { index, length, depth } {
+            if loop_attr(index, length, depth, part) is .Some(x) {
+                next = x
+            }
+        }
+        cur = next
+        if dot >= rest.len() {
+            return cur
+        }
+        rest = rest[dot + 1..rest.len()].clone()
+    }
+    cur
+}
+
+fn cmp_sort(a: Value, b: Value) -> Ordering {
+    if compare_values(a, b) is .Some(o) {
+        return o
+    }
+    std.text.cmp(Value.type_name(a), Value.type_name(b))
+}
+
+fn sort_key(item: Value, attribute: str, case_sensitive: bool) -> Value {
+    let k = if attribute.is_empty() { item.clone() } else { attr_path(item, attribute) }
+    if !case_sensitive {
+        if k is Value.Str { value } {
+            return Value.Str { value: ascii_lower(value) }
+        }
+        if k is Value.Safe { value } {
+            return Value.Str { value: ascii_lower(value) }
+        }
+    }
+    k
+}
+
+fn percent_encode(s: str, safe_slash: bool, plus_space: bool) -> str {
+    let hex = "0123456789ABCDEF"
+    let b = std.text.Builder.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        let unreserved = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~'
+        if unreserved || (safe_slash && c == '/') {
+            b.push_byte(c)
+        } else if plus_space && c == ' ' {
+            b.push_byte('+')
+        } else {
+            b.push_byte('%')
+            b.push_byte(hex.byte(((c >> 4) & 15).to_u64()))
+            b.push_byte(hex.byte((c & 15).to_u64()))
+        }
+        i += 1
+    }
+    b.to_str()
+}
+
+fn htmlsafe_json(s: str) -> str {
+    let out = std.text.Builder.new()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '<' || c == '>' || c == '&' || c == '\'' {
+            if i > start {
+                out.push_str_range(s, start, i - start)
+            }
+            if c == '<' {
+                out.push_str("\\u003c")
+            } else if c == '>' {
+                out.push_str("\\u003e")
+            } else if c == '&' {
+                out.push_str("\\u0026")
+            } else {
+                out.push_str("\\u0027")
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < s.len() {
+        out.push_str_range(s, start, s.len() - start)
+    }
+    out.to_str()
+}
+
+fn is_word_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+fn count_words(s: str) -> i64 {
+    let n: i64 = 0
+    let in_word = false
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if is_word_byte(c) || c >= 128 {
+            if !in_word {
+                n += 1
+                in_word = true
+            }
+        } else {
+            in_word = false
+        }
+        i += 1
+    }
+    n
+}
+
+fn parse_int_str(s: str, base: i64) -> Option<i64> {
+    let t = std.text.trim(s)
+    if t.is_empty() {
+        return .None
+    }
+    let mut_neg = false
+    let body = t.clone()
+    if body.starts_with("-") {
+        mut_neg = true
+        body = body[1..body.len()].clone()
+    } else if body.starts_with("+") {
+        body = body[1..body.len()].clone()
+    }
+    let mut_radix = base
+    if base == 0 {
+        if body.starts_with("0x") || body.starts_with("0X") {
+            mut_radix = 16
+            body = body[2..body.len()].clone()
+        } else if body.starts_with("0o") || body.starts_with("0O") {
+            mut_radix = 8
+            body = body[2..body.len()].clone()
+        } else if body.starts_with("0b") || body.starts_with("0B") {
+            mut_radix = 2
+            body = body[2..body.len()].clone()
+        } else {
+            mut_radix = 10
+        }
+    } else if base == 16 && (body.starts_with("0x") || body.starts_with("0X")) {
+        body = body[2..body.len()].clone()
+    } else if base == 8 && (body.starts_with("0o") || body.starts_with("0O")) {
+        body = body[2..body.len()].clone()
+    } else if base == 2 && (body.starts_with("0b") || body.starts_with("0B")) {
+        body = body[2..body.len()].clone()
+    }
+    if mut_radix < 2 || mut_radix > 36 || body.is_empty() {
+        return .None
+    }
+    let n = std.num.parse_i64_radix(body, mut_radix.to_u8()) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    if mut_neg {
+        .Some(-n)
+    } else {
+        .Some(n)
+    }
+}
+
+fn split_lines(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '\n' {
+            out.push(s[start..i].clone())
+            start = i + 1
+        } else if c == '\r' {
+            out.push(s[start..i].clone())
+            if i + 1 < s.len() && s.byte(i + 1) == '\n' {
+                i += 1
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < s.len() {
+        out.push(s[start..s.len()].clone())
+    }
+    out
+}
+
+fn repeat_space(n: i64) -> str {
+    let b = std.text.Builder.new()
+    let i: i64 = 0
+    while i < n {
+        b.push_byte(' ')
+        i += 1
+    }
+    b.to_str()
+}
+
+fn is_lower_str(s: str) -> bool {
+    let has_cased = false
+    let has_upper = false
+    for c in s.chars() {
+        if c >= 'a' && c <= 'z' {
+            has_cased = true
+        } else if c >= 'A' && c <= 'Z' {
+            has_cased = true
+            has_upper = true
+        }
+    }
+    has_cased && !has_upper
+}
+
+fn is_upper_str(s: str) -> bool {
+    let has_cased = false
+    let has_lower = false
+    for c in s.chars() {
+        if c >= 'a' && c <= 'z' {
+            has_cased = true
+            has_lower = true
+        } else if c >= 'A' && c <= 'Z' {
+            has_cased = true
+        }
+    }
+    has_cased && !has_lower
+}
+
+fn apply_round(x: f64, precision: i64, method: str, tpl: str, line: u64, col: u64) -> Value fails { Error } {
+    let scale: f64 = 1.0
+    if precision >= 0 {
+        let i: i64 = 0
+        while i < precision {
+            scale = scale * 10.0
+            i += 1
+        }
+    } else {
+        let i: i64 = 0
+        while i < -precision {
+            scale = scale / 10.0
+            i += 1
+        }
+    }
+    if method == "common" {
+        return Value.Float { value: std.f64.round_ties_even(x * scale) / scale }
+    }
+    if method == "ceil" {
+        return Value.Float { value: std.f64.ceil(x * scale) / scale }
+    }
+    if method == "floor" {
+        return Value.Float { value: std.f64.floor(x * scale) / scale }
+    }
+    fail ferr(tpl, line, col, "round: method must be common, ceil or floor")
+}
+
+fn need_number(v: Value, tpl: str, line: u64, col: u64, what: str) -> f64 fails { Error } {
+    if v is Value.Int { value } {
+        return value.to_f64()
+    }
+    if v is Value.Float { value } {
+        return value
+    }
+    if v is Value.Bool { value } {
+        return if value { 1.0f64 } else { 0.0f64 }
+    }
+    fail ferr(tpl, line, col, "$what expects a number, got ${v.type_name()}")
+}
+
+pub fn apply_filter(name: str, value: Value, args: Vec<Value>, kwargs: Vec<(str, Value)>, tpl: str, line: u64, col: u64) -> Value fails { Error } {
+    if name == "upper" {
+        return Value.Str { value: ascii_upper(soft_str(value)) }
+    }
+    if name == "lower" {
+        return Value.Str { value: ascii_lower(soft_str(value)) }
+    }
+    if name == "title" {
+        return Value.Str { value: title_case(soft_str(value)) }
+    }
+    if name == "capitalize" {
+        return Value.Str { value: capitalize_str(soft_str(value)) }
+    }
+    if name == "trim" {
+        let chars = opt_str(arg_at(args, 0), "")
+        return Value.Str { value: trim_chars(soft_str(value), chars) }
+    }
+    if name == "length" || name == "count" {
+        if as_text_value(value) is .Some(s) {
+            return Value.Int { value: char_len(s).to_i64() }
+        }
+        if value is Value.List { items } {
+            return Value.Int { value: items.len().to_i64() }
+        }
+        if value is Value.Map { entries } {
+            return Value.Int { value: entries.len().to_i64() }
+        }
+        fail ferr(tpl, line, col, "object of type '${value.type_name()}' has no len()")
+    }
+    if name == "join" {
+        let sep = opt_str(arg_at(args, 0), "")
+        let attribute = opt_str(kwarg(kwargs, "attribute"), "")
+        let items = to_list(value, tpl, line, col)?
+        let b = std.text.Builder.new()
+        let i: u64 = 0
+        while i < items.len() {
+            if i > 0 {
+                b.push_str(sep)
+            }
+            let item = if attribute.is_empty() { items[i].clone() } else { attr_path(items[i], attribute) }
+            write_value(mut b, item, false)
+            i += 1
+        }
+        return Value.Str { value: b.to_str() }
+    }
+    if name == "default" || name == "d" {
+        let dflt = arg_at(args, 0) ?? Value.Str { value: "" }
+        let boolean = opt_bool(arg_at(args, 1), false) || opt_bool(kwarg(kwargs, "boolean"), false)
+        if value is Value.Undefined {
+            return dflt
+        }
+        if boolean && !Value.is_truthy(value) {
+            return dflt
+        }
+        return value.clone()
+    }
+    if name == "replace" {
+        let s = soft_str(value)
+        let old = soft_str(arg_at(args, 0) ?? Value.Str { value: "" })
+        let new = soft_str(arg_at(args, 1) ?? Value.Str { value: "" })
+        let count = opt_i64(arg_at(args, 2), -1)
+        if old.is_empty() {
+            return Value.Str { value: s }
+        }
+        let b = std.text.Builder.new()
+        let pos: u64 = 0
+        let done: i64 = 0
+        while pos <= s.len() {
+            if count >= 0 && done >= count {
+                break
+            }
+            let at = s.find_from(old, pos) catch { std.NotFound { .. } => break }
+            b.push_str_range(s, pos, at - pos)
+            b.push_str(new)
+            pos = at + old.len()
+            done += 1
+        }
+        if pos < s.len() {
+            b.push_str_range(s, pos, s.len() - pos)
+        }
+        return Value.Str { value: b.to_str() }
+    }
+    if name == "escape" || name == "e" {
+        if value is Value.Safe { value: s } {
+            return Value.Safe { value: s.clone() }
+        }
+        return Value.Safe { value: escape_html(soft_str(value)) }
+    }
+    if name == "forceescape" {
+        if value is Value.Safe { value: s } {
+            return Value.Safe { value: escape_html(s) }
+        }
+        return Value.Safe { value: escape_html(soft_str(value)) }
+    }
+    if name == "safe" {
+        return Value.Safe { value: soft_str(value) }
+    }
+    if name == "int" {
+        let dflt = opt_i64(arg_at(args, 0), 0)
+        let base = opt_i64(arg_at(args, 1), 10)
+        if value is Value.Int { value: n } {
+            return Value.Int { value: n }
+        }
+        if value is Value.Bool { value: b } {
+            return Value.Int { value: if b { 1 } else { 0 } }
+        }
+        if value is Value.Float { value: f } {
+            return Value.Int { value: f.to_i64() }
+        }
+        if as_text_value(value) is .Some(s) {
+            if parse_int_str(s, base) is .Some(n) {
+                return Value.Int { value: n }
+            }
+            let f = std.num.parse_f64(std.text.trim(s)) catch { std.Malformed { .. } => return Value.Int { value: dflt } }
+            return Value.Int { value: f.to_i64() }
+        }
+        return Value.Int { value: dflt }
+    }
+    if name == "float" {
+        let dflt = 0.0
+        if arg_at(args, 0) is .Some(d) {
+            dflt = need_number(d, tpl, line, col, "float")?
+        }
+        if value is Value.Int { value: n } {
+            return Value.Float { value: n.to_f64() }
+        }
+        if value is Value.Bool { value: b } {
+            return Value.Float { value: if b { 1.0f64 } else { 0.0f64 } }
+        }
+        if value is Value.Float { value: f } {
+            return Value.Float { value: f }
+        }
+        if as_text_value(value) is .Some(s) {
+            let f = std.num.parse_f64(std.text.trim(s)) catch { std.Malformed { .. } => return Value.Float { value: dflt } }
+            return Value.Float { value: f }
+        }
+        return Value.Float { value: dflt }
+    }
+    if name == "string" {
+        return Value.Str { value: soft_str(value) }
+    }
+    if name == "first" {
+        if as_text_value(value) is .Some(s) {
+            if s.is_empty() {
+                return Value.Undefined
+            }
+            let b = std.text.Builder.new()
+            for c in s.chars() {
+                b.push_scalar(c)
+                return Value.Str { value: b.to_str() }
+            }
+            return Value.Undefined
+        }
+        if value is Value.List { items } {
+            if items.len() == 0 {
+                return Value.Undefined
+            }
+            return items[0].clone()
+        }
+        if value is Value.Map { entries } {
+            let keys = entries.keys_view()
+            if keys.len() == 0 {
+                return Value.Undefined
+            }
+            return Value.Str { value: keys[0].clone() }
+        }
+        fail ferr(tpl, line, col, "first: value of type '${value.type_name()}' is not iterable")
+    }
+    if name == "last" {
+        if as_text_value(value) is .Some(s) {
+            let cs = split_chars(s)
+            if cs.len() == 0 {
+                return Value.Undefined
+            }
+            return Value.Str { value: cs[cs.len() - 1].clone() }
+        }
+        if value is Value.List { items } {
+            if items.len() == 0 {
+                return Value.Undefined
+            }
+            return items[items.len() - 1].clone()
+        }
+        if value is Value.Map { entries } {
+            let keys = entries.keys_view()
+            if keys.len() == 0 {
+                return Value.Undefined
+            }
+            return Value.Str { value: keys[keys.len() - 1].clone() }
+        }
+        fail ferr(tpl, line, col, "last: value of type '${value.type_name()}' is not iterable")
+    }
+    if name == "reverse" {
+        if as_text_value(value) is .Some(s) {
+            return Value.Str { value: reverse_str(s) }
+        }
+        let items = to_list(value, tpl, line, col)?
+        let out: Vec<Value> = []
+        let i = items.len()
+        while i > 0 {
+            i -= 1
+            out.push(items[i].clone())
+        }
+        return Value.List { items: out }
+    }
+    if name == "sort" {
+        let reverse = opt_bool(arg_at(args, 0), false) || opt_bool(kwarg(kwargs, "reverse"), false)
+        let case_sensitive = opt_bool(arg_at(args, 1), false) || opt_bool(kwarg(kwargs, "case_sensitive"), false)
+        let attribute = opt_str(kwarg(kwargs, "attribute"), "")
+        let items = to_list(value, tpl, line, col)?
+        let pairs: Vec<(Value, Value)> = []
+        for item in items {
+            pairs.push((sort_key(item, attribute, case_sensitive), item.clone()))
+        }
+        pairs.sort_by { a, b => cmp_sort(a.0, b.0) }
+        let out: Vec<Value> = []
+        if reverse {
+            let i = pairs.len()
+            while i > 0 {
+                i -= 1
+                out.push(pairs[i].1.clone())
+            }
+        } else {
+            for pair in pairs {
+                out.push(pair.1.clone())
+            }
+        }
+        return Value.List { items: out }
+    }
+    if name == "unique" {
+        let case_sensitive = opt_bool(arg_at(args, 0), false) || opt_bool(kwarg(kwargs, "case_sensitive"), false)
+        let attribute = opt_str(kwarg(kwargs, "attribute"), "")
+        let items = to_list(value, tpl, line, col)?
+        let seen: Vec<Value> = []
+        let out: Vec<Value> = []
+        for item in items {
+            let key = sort_key(item, attribute, case_sensitive)
+            let mut_found = false
+            for s in seen {
+                if Value.equals(s, key) {
+                    mut_found = true
+                    break
+                }
+            }
+            if !mut_found {
+                seen.push(key)
+                out.push(item.clone())
+            }
+        }
+        return Value.List { items: out }
+    }
+    if name == "round" {
+        let x = need_number(value, tpl, line, col, "round")?
+        let precision = opt_i64(arg_at(args, 0), 0)
+        let method = opt_str(arg_at(args, 1), "common")
+        return apply_round(x, precision, method, tpl, line, col)?
+    }
+    if name == "abs" {
+        if value is Value.Int { value: n } {
+            return Value.Int { value: std.i64.abs(n) }
+        }
+        if value is Value.Float { value: f } {
+            return Value.Float { value: if f < 0.0 { -f } else { f } }
+        }
+        if value is Value.Bool { value: b } {
+            return Value.Int { value: if b { 1 } else { 0 } }
+        }
+        fail ferr(tpl, line, col, "abs: bad operand type '${value.type_name()}'")
+    }
+    if name == "min" || name == "max" {
+        let case_sensitive = opt_bool(arg_at(args, 0), false) || opt_bool(kwarg(kwargs, "case_sensitive"), false)
+        let attribute = opt_str(kwarg(kwargs, "attribute"), "")
+        let items = to_list(value, tpl, line, col)?
+        if items.len() == 0 {
+            return Value.Undefined
+        }
+        let want_less = name == "min"
+        let best = items[0].clone()
+        let best_key = sort_key(items[0], attribute, case_sensitive)
+        let i: u64 = 1
+        while i < items.len() {
+            let k = sort_key(items[i], attribute, case_sensitive)
+            if compare_values(k, best_key) is .Some(o) {
+                if (want_less && o is .Less) || (!want_less && o is .Greater) {
+                    best = items[i].clone()
+                    best_key = k
+                }
+            }
+            i += 1
+        }
+        return best
+    }
+    if name == "list" {
+        return Value.List { items: to_list(value, tpl, line, col)? }
+    }
+    if name == "tojson" {
+        let indent = opt_or(arg_at(args, 0), kwarg(kwargs, "indent")) ?? Value.None
+        let _ = indent
+        let text = json_encode_value(value, true)
+        return Value.Safe { value: htmlsafe_json(text) }
+    }
+    if name == "urlencode" {
+        if as_text_value(value) is .Some(s) {
+            return Value.Str { value: percent_encode(s, true, false) }
+        }
+        if value is Value.Map { entries } {
+            let b = std.text.Builder.new()
+            let keys = entries.keys_view()
+            let i: u64 = 0
+            while i < keys.len() {
+                if i > 0 {
+                    b.push_byte('&')
+                }
+                b.push_str(percent_encode(keys[i], false, true))
+                b.push_byte('=')
+                if entries.get_view(keys[i]) is .Some(v) {
+                    b.push_str(percent_encode(soft_str(v), false, true))
+                }
+                i += 1
+            }
+            return Value.Str { value: b.to_str() }
+        }
+        if value is Value.List { items } {
+            let b = std.text.Builder.new()
+            let i: u64 = 0
+            while i < items.len() {
+                if i > 0 {
+                    b.push_byte('&')
+                }
+                if items[i] is Value.List { items: pair } {
+                    if pair.len() >= 2 {
+                        b.push_str(percent_encode(soft_str(pair[0]), false, true))
+                        b.push_byte('=')
+                        b.push_str(percent_encode(soft_str(pair[1]), false, true))
+                    }
+                }
+                i += 1
+            }
+            return Value.Str { value: b.to_str() }
+        }
+        return Value.Str { value: percent_encode(soft_str(value), true, false) }
+    }
+    if name == "indent" {
+        let s = soft_str(value)
+        let width_v = opt_or(arg_at(args, 0), kwarg(kwargs, "width")) ?? Value.Int { value: 4 }
+        let indention: str = ""
+        if as_text_value(width_v) is .Some(w) {
+            indention = own_str(w)
+        } else {
+            indention = repeat_space(opt_i64(.Some(width_v.clone()), 4))
+        }
+        let first = opt_bool(arg_at(args, 1), false) || opt_bool(kwarg(kwargs, "first"), false)
+        let blank = opt_bool(arg_at(args, 2), false) || opt_bool(kwarg(kwargs, "blank"), false)
+        let lines = split_lines(s)
+        let b = std.text.Builder.new()
+        if lines.len() == 0 {
+            if first {
+                b.push_str(indention)
+            }
+            return Value.Str { value: b.to_str() }
+        }
+        if blank {
+            let i: u64 = 0
+            while i < lines.len() {
+                if i > 0 {
+                    b.push_byte('\n')
+                    b.push_str(indention)
+                }
+                b.push_str(lines[i])
+                i += 1
+            }
+        } else {
+            b.push_str(lines[0])
+            let i: u64 = 1
+            while i < lines.len() {
+                b.push_byte('\n')
+                if !lines[i].is_empty() {
+                    b.push_str(indention)
+                }
+                b.push_str(lines[i])
+                i += 1
+            }
+        }
+        if first {
+            let out = std.text.Builder.new()
+            out.push_str(indention)
+            out.push_str(b.to_str())
+            return Value.Str { value: out.to_str() }
+        }
+        return Value.Str { value: b.to_str() }
+    }
+    if name == "truncate" {
+        let s = soft_str(value)
+        let length = opt_i64(arg_at(args, 0), 255)
+        let killwords = opt_bool(arg_at(args, 1), false)
+        let end = opt_str(arg_at(args, 2), "...")
+        let leeway = opt_i64(arg_at(args, 3), 5)
+        let cs = split_chars(s)
+        let n = cs.len().to_i64()
+        let end_len = char_len(end).to_i64()
+        if length < end_len {
+            fail ferr(tpl, line, col, "truncate: length must be >= length of end string")
+        }
+        if n <= length + leeway {
+            return Value.Str { value: s }
+        }
+        let keep = length - end_len
+        let b = std.text.Builder.new()
+        if killwords {
+            let i: i64 = 0
+            while i < keep {
+                b.push_str(cs[i.to_u64()])
+                i += 1
+            }
+            b.push_str(end)
+            return Value.Str { value: b.to_str() }
+        }
+        // rsplit(" ", 1)[0] on the first `keep` chars
+        let cut = keep
+        let j = keep - 1
+        while j >= 0 {
+            if cs[j.to_u64()] == " " {
+                cut = j
+                break
+            }
+            j -= 1
+        }
+        let i: i64 = 0
+        while i < cut {
+            b.push_str(cs[i.to_u64()])
+            i += 1
+        }
+        b.push_str(end)
+        return Value.Str { value: b.to_str() }
+    }
+    if name == "wordcount" {
+        return Value.Int { value: count_words(soft_str(value)) }
+    }
+    if name == "batch" {
+        let items = to_list(value, tpl, line, col)?
+        let linecount = opt_i64(arg_at(args, 0), 1)
+        if linecount < 1 {
+            fail ferr(tpl, line, col, "batch: linecount must be at least 1")
+        }
+        let fill = opt_or(arg_at(args, 1), kwarg(kwargs, "fill_with"))
+        let out: Vec<Value> = []
+        let cur: Vec<Value> = []
+        for item in items {
+            if cur.len().to_i64() == linecount {
+                out.push(Value.List { items: cur.clone() })
+                cur.clear()
+            }
+            cur.push(item.clone())
+        }
+        if cur.len() > 0 {
+            if fill is .Some(f) {
+                while cur.len().to_i64() < linecount {
+                    cur.push(f.clone())
+                }
+            }
+            out.push(Value.List { items: cur.clone() })
+        }
+        return Value.List { items: out }
+    }
+    if name == "slice" {
+        let items = to_list(value, tpl, line, col)?
+        let slices = opt_i64(arg_at(args, 0), 1)
+        if slices < 1 {
+            fail ferr(tpl, line, col, "slice: slices must be at least 1")
+        }
+        let fill = opt_or(arg_at(args, 1), kwarg(kwargs, "fill_with"))
+        let length = items.len().to_i64()
+        let per = length / slices
+        let extra = length % slices
+        let offset: i64 = 0
+        let out: Vec<Value> = []
+        let sn: i64 = 0
+        while sn < slices {
+            let start = offset + sn * per
+            if sn < extra {
+                offset += 1
+            }
+            let end = offset + (sn + 1) * per
+            let tmp: Vec<Value> = []
+            let k = start
+            while k < end {
+                tmp.push(items[k.to_u64()].clone())
+                k += 1
+            }
+            if fill is .Some(f) {
+                if sn >= extra {
+                    tmp.push(f.clone())
+                }
+            }
+            out.push(Value.List { items: tmp })
+            sn += 1
+        }
+        return Value.List { items: out }
+    }
+    if name == "map" {
+        let items = to_list(value, tpl, line, col)?
+        let out: Vec<Value> = []
+        if kwarg(kwargs, "attribute") is .Some(attr_v) {
+            let attr_name = soft_str(attr_v)
+            let dflt = kwarg(kwargs, "default")
+            for item in items {
+                let got = attr_path(item, attr_name)
+                if got is Value.Undefined {
+                    if dflt is .Some(d) {
+                        out.push(d.clone())
+                    } else {
+                        out.push(Value.Undefined)
+                    }
+                } else {
+                    out.push(got)
+                }
+            }
+            return Value.List { items: out }
+        }
+        if args.len() > 0 {
+            let fname = soft_str(args[0].clone())
+            let rest: Vec<Value> = []
+            let i: u64 = 1
+            while i < args.len() {
+                rest.push(args[i].clone())
+                i += 1
+            }
+            for item in items {
+                out.push(apply_filter(fname, item.clone(), rest.clone(), kwargs.clone(), tpl, line, col)?)
+            }
+            return Value.List { items: out }
+        }
+        fail ferr(tpl, line, col, "map: expected a filter name or attribute")
+    }
+    if name == "select" || name == "reject" {
+        let items = to_list(value, tpl, line, col)?
+        let want = name == "select"
+        let out: Vec<Value> = []
+        if args.len() == 0 {
+            for item in items {
+                if Value.is_truthy(item) == want {
+                    out.push(item.clone())
+                }
+            }
+            return Value.List { items: out }
+        }
+        let test_name = soft_str(args[0])
+        let rest: Vec<Value> = []
+        let i: u64 = 1
+        while i < args.len() {
+            rest.push(args[i].clone())
+            i += 1
+        }
+        for item in items {
+            let ok = apply_test(test_name, item.clone(), rest.clone(), kwargs.clone(), tpl, line, col)?
+            if ok == want {
+                out.push(item.clone())
+            }
+        }
+        return Value.List { items: out }
+    }
+    if name == "selectattr" || name == "rejectattr" {
+        let items = to_list(value, tpl, line, col)?
+        let want = name == "selectattr"
+        if args.len() == 0 {
+            fail ferr(tpl, line, col, "$name: expected an attribute name")
+        }
+        let attr_name = soft_str(args[0])
+        let out: Vec<Value> = []
+        let rest: Vec<Value> = []
+        let i: u64 = 2
+        while i < args.len() {
+            rest.push(args[i].clone())
+            i += 1
+        }
+        for item in items {
+            let got = attr_path(item, attr_name)
+            let ok = if args.len() >= 2 {
+                apply_test(soft_str(args[1]), got, rest.clone(), kwargs.clone(), tpl, line, col)?
+            } else {
+                Value.is_truthy(got)
+            }
+            if ok == want {
+                out.push(item.clone())
+            }
+        }
+        return Value.List { items: out }
+    }
+    if name == "attr" {
+        let attr_name = soft_str(arg_at(args, 0) ?? Value.Str { value: "" })
+        return attr_path(value, attr_name)
+    }
+    if name == "items" {
+        if value is Value.Undefined {
+            return Value.List { items: [] }
+        }
+        if value is Value.Map { entries } {
+            let out: Vec<Value> = []
+            for k in entries.keys_view() {
+                if entries.get_view(k) is .Some(v) {
+                    out.push(Value.List { items: [Value.Str { value: k.clone() }, v.to_owned()] })
+                }
+            }
+            return Value.List { items: out }
+        }
+        fail ferr(tpl, line, col, "items: can only get item pairs from a mapping, got ${value.type_name()}")
+    }
+    if name == "keys" {
+        if value is Value.Map { entries } {
+            let out: Vec<Value> = []
+            for k in entries.keys_view() {
+                out.push(Value.Str { value: k.clone() })
+            }
+            return Value.List { items: out }
+        }
+        fail ferr(tpl, line, col, "keys: expected a mapping, got ${value.type_name()}")
+    }
+    if name == "values" {
+        if value is Value.Map { entries } {
+            let out: Vec<Value> = []
+            for k in entries.keys_view() {
+                if entries.get_view(k) is .Some(v) {
+                    out.push(v.to_owned())
+                }
+            }
+            return Value.List { items: out }
+        }
+        fail ferr(tpl, line, col, "values: expected a mapping, got ${value.type_name()}")
+    }
+    if name == "sum" {
+        let attribute = opt_str(kwarg(kwargs, "attribute"), "")
+        let start = opt_or(arg_at(args, 0), kwarg(kwargs, "start")) ?? Value.Int { value: 0 }
+        let items = to_list(value, tpl, line, col)?
+        let acc = start
+        for item in items {
+            let x = if attribute.is_empty() { item.clone() } else { attr_path(item, attribute) }
+            acc = add_values(acc, x, tpl, line, col)?
+        }
+        return acc
+    }
+    if name == "dictsort" {
+        let case_sensitive = opt_bool(arg_at(args, 0), false)
+        let by = opt_str(arg_at(args, 1), "key")
+        let reverse = opt_bool(arg_at(args, 2), false)
+        if value is Value.Map { entries } {
+            let pairs: Vec<(Value, Value)> = []
+            for k in entries.keys_view() {
+                if entries.get_view(k) is .Some(v) {
+                    let key = Value.Str { value: k.clone() }
+                    let sort_v = if by == "value" { v.to_owned() } else { key.clone() }
+                    pairs.push((sort_key(sort_v, "", case_sensitive), Value.List { items: [key, v.to_owned()] }))
+                }
+            }
+            pairs.sort_by { a, b => cmp_sort(a.0, b.0) }
+            let out: Vec<Value> = []
+            if reverse {
+                let i = pairs.len()
+                while i > 0 {
+                    i -= 1
+                    out.push(pairs[i].1.clone())
+                }
+            } else {
+                for pair in pairs {
+                    out.push(pair.1.clone())
+                }
+            }
+            return Value.List { items: out }
+        }
+        fail ferr(tpl, line, col, "dictsort: expected a mapping, got ${value.type_name()}")
+    }
+    fail ferr(tpl, line, col, "no filter named '$name'")
+}
+
+pub fn apply_test(name: str, value: Value, args: Vec<Value>, kwargs: Vec<(str, Value)>, tpl: str, line: u64, col: u64) -> bool fails { Error } {
+    let _ = kwargs
+    if name == "defined" {
+        return !(value is Value.Undefined)
+    }
+    if name == "undefined" {
+        return value is Value.Undefined
+    }
+    if name == "none" {
+        return value is Value.None
+    }
+    if name == "number" {
+        return Value.is_number(value)
+    }
+    if name == "string" {
+        return Value.is_string(value)
+    }
+    if name == "iterable" {
+        if value is Value.Str { .. } || value is Value.Safe { .. } || value is Value.List { .. } || value is Value.Map { .. } {
+            return true
+        }
+        return false
+    }
+    if name == "sequence" {
+        if value is Value.Str { .. } || value is Value.Safe { .. } || value is Value.List { .. } || value is Value.Map { .. } {
+            return true
+        }
+        return false
+    }
+    if name == "mapping" {
+        return value is Value.Map { .. }
+    }
+    if name == "boolean" {
+        return value is Value.Bool { .. }
+    }
+    if name == "integer" {
+        return value is Value.Int { .. }
+    }
+    if name == "float" {
+        return value is Value.Float { .. }
+    }
+    if name == "true" {
+        if value is Value.Bool { value: b } {
+            return b
+        }
+        return false
+    }
+    if name == "false" {
+        if value is Value.Bool { value: b } {
+            return !b
+        }
+        return false
+    }
+    if name == "escaped" {
+        return value is Value.Safe { .. }
+    }
+    if name == "even" || name == "odd" {
+        let n = opt_i64(.Some(value.clone()), 0)
+        let is_even = n % 2 == 0
+        return if name == "even" { is_even } else { !is_even }
+    }
+    if name == "divisibleby" {
+        let n = opt_i64(.Some(value.clone()), 0)
+        let d = opt_i64(arg_at(args, 0), 1)
+        if d == 0 {
+            fail ferr(tpl, line, col, "divisibleby: division by zero")
+        }
+        return n % d == 0
+    }
+    if name == "lower" {
+        return is_lower_str(soft_str(value))
+    }
+    if name == "upper" {
+        return is_upper_str(soft_str(value))
+    }
+    if name == "in" {
+        let seq = arg_at(args, 0) ?? Value.List { items: [] }
+        return in_values(value, seq, tpl, line, col)?
+    }
+    if name == "eq" || name == "equalto" || name == "==" {
+        return Value.equals(value, arg_at(args, 0) ?? Value.Undefined)
+    }
+    if name == "ne" || name == "!=" {
+        return !Value.equals(value, arg_at(args, 0) ?? Value.Undefined)
+    }
+    if name == "lt" || name == "lessthan" || name == "<" {
+        return compare_test(value, arg_at(args, 0) ?? Value.Undefined, .Less, tpl, line, col)?
+    }
+    if name == "le" || name == "<=" {
+        return compare_test(value, arg_at(args, 0) ?? Value.Undefined, .Less, tpl, line, col)? || Value.equals(value, arg_at(args, 0) ?? Value.Undefined)
+    }
+    if name == "gt" || name == "greaterthan" || name == ">" {
+        return compare_test(value, arg_at(args, 0) ?? Value.Undefined, .Greater, tpl, line, col)?
+    }
+    if name == "ge" || name == ">=" {
+        return compare_test(value, arg_at(args, 0) ?? Value.Undefined, .Greater, tpl, line, col)? || Value.equals(value, arg_at(args, 0) ?? Value.Undefined)
+    }
+    if name == "sameas" {
+        return Value.equals(value, arg_at(args, 0) ?? Value.Undefined)
+    }
+    fail ferr(tpl, line, col, "no test named '$name'")
+}
+
+fn compare_test(a: Value, b: Value, want: Ordering, tpl: str, line: u64, col: u64) -> bool fails { Error } {
+    if compare_values(a, b) is .Some(o) {
+        match o {
+            .Less => return want is .Less,
+            .Equal => return false,
+            .Greater => return want is .Greater,
+        }
+    }
+    fail ferr(tpl, line, col, "cannot compare '${a.type_name()}' and '${b.type_name()}'")
+}

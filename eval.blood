@@ -1,0 +1,1007 @@
+namespace btmpl
+
+/// A `{% for %}` loop variable bound to an item of a list owned by the context, so the
+/// renderer does not copy each item into the variable map.
+pub struct LoopBinding {
+    pub name: str,
+    pub items: Vec<Value>,
+    pub index: u64,
+}
+
+/// Render context: variables, autoescape flag, loop bindings and the scope undo log.
+pub struct Context {
+    pub vars: Map<str, Value>,
+    pub autoescape: bool,
+    undo: Vec<(str, Option<Value>)>,
+    loops: Vec<LoopBinding>,
+}
+
+pub fn Context.new() -> Context {
+    Context { vars: Map.new(), autoescape: false, undo: [], loops: [] }
+}
+
+pub fn Context.from_map(vars: Map<str, Value>) -> Context {
+    Context { vars: vars.clone(), autoescape: false, undo: [], loops: [] }
+}
+
+pub fn Context.from_json(text: str) -> Context fails { Error } {
+    let j = std.json.Value.parse(text) catch {
+        std.json.Bad { .. } => fail Error { message: "invalid JSON data", template: "", line: 1, col: 1 },
+    }
+    let v = value_from_json(j)
+    if v is Value.Map { entries } {
+        return Context { vars: entries, autoescape: false, undo: [], loops: [] }
+    }
+    fail Error { message: "JSON data must be an object", template: "", line: 1, col: 1 }
+}
+
+pub fn Context.set_var(mut c: Context, key: str, value: Value) {
+    c.vars.insert(key.clone(), value.clone())
+}
+
+pub fn Context.enable_autoescape(mut c: Context) {
+    c.autoescape = true
+}
+
+pub struct BlockDef {
+    pub name: str,
+    pub body: Vec<Node>,
+    pub tpl: str,
+    pub base_dir: str,
+}
+
+fn ctx_lookup(c: Context, name: str) -> Option<view Value> {
+    if c.vars.get_view(name) is .Some(v) {
+        return .Some(v)
+    }
+    let i = c.loops.len()
+    while i > 0 {
+        i -= 1
+        let b = c.loops[i]
+        if b.name == name {
+            return b.items.get_view(b.index)
+        }
+    }
+    .None
+}
+
+fn ctx_set(mut c: Context, name: str, move value: Value) {
+    let old = c.vars.remove(name.clone())
+    c.undo.push((name.clone(), old))
+    c.vars.insert(name.clone(), value)
+}
+
+fn ctx_assign(mut c: Context, name: str, move value: Value) {
+    c.vars.remove(name)
+    c.vars.insert(name.clone(), value)
+}
+
+fn ctx_mark(c: Context) -> u64 {
+    c.undo.len()
+}
+
+fn ctx_pop(mut c: Context, mark: u64) {
+    while c.undo.len() > mark {
+        let entry = c.undo.pop() catch { std.NotFound { .. } => break }
+        let (name, old) = entry
+        if old is .Some(v) {
+            c.vars.insert(name, v)
+        } else {
+            c.vars.remove(name)
+        }
+    }
+}
+
+fn dir_of(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        let c = path.byte(i - 1)
+        if c == '/' || c == '\\' {
+            if i == 1 {
+                return path[0..1].clone()
+            }
+            return path[0..i - 1].clone()
+        }
+        i -= 1
+    }
+    "."
+}
+
+fn resolve_path(base_dir: str, rel: str) -> str {
+    if rel.starts_with("/") || rel.starts_with("\\") {
+        return own_str(rel)
+    }
+    if rel.len() >= 2 && rel.byte(1) == ':' {
+        return own_str(rel)
+    }
+    if base_dir.is_empty() || base_dir == "." {
+        return own_str(rel)
+    }
+    let b = std.text.Builder.new()
+    b.push_str(base_dir)
+    let last = base_dir.byte(base_dir.len() - 1)
+    if last != '/' && last != '\\' {
+        b.push_byte('/')
+    }
+    b.push_str(rel)
+    b.to_str()
+}
+
+fn read_template(path: str, tpl: str, line: u64, col: u64) -> str needs { std.sys.Fs } fails { Error } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail Error { message: "template not found: $path", template: tpl.clone(), line: line, col: col },
+        std.Malformed { .. } => fail Error { message: "template is not valid UTF-8: $path", template: tpl.clone(), line: line, col: col },
+    }
+}
+
+fn eval_args(args: Vec<Expr>, ctx: Context, tpl: str) -> Vec<Value> fails { Error } {
+    let out: Vec<Value> = []
+    for a in args {
+        out.push(eval_expr(a, ctx, tpl)?)
+    }
+    out
+}
+
+fn eval_kwargs(kwargs: Vec<(str, Expr)>, ctx: Context, tpl: str) -> Vec<(str, Value)> fails { Error } {
+    let out: Vec<(str, Value)> = []
+    for (k, e) in kwargs {
+        out.push((k.clone(), eval_expr(e, ctx, tpl)?))
+    }
+    out
+}
+
+fn cmp_op(a: Value, b: Value, want: Ordering, tpl: str, line: u64, col: u64) -> Value fails { Error } {
+    if compare_values(a, b) is .Some(o) {
+        let r = match o {
+            .Less => want is .Less,
+            .Equal => want is .Equal,
+            .Greater => want is .Greater,
+        }
+        return Value.Bool { value: r }
+    }
+    fail Error { message: "cannot compare '${a.type_name()}' and '${b.type_name()}'", template: tpl.clone(), line: line, col: col }
+}
+
+fn cmp_le(a: Value, b: Value, tpl: str, line: u64, col: u64) -> Value fails { Error } {
+    if compare_values(a, b) is .Some(o) {
+        let r = match o {
+            .Less => true,
+            .Equal => true,
+            .Greater => false,
+        }
+        return Value.Bool { value: r }
+    }
+    fail Error { message: "cannot compare '${a.type_name()}' and '${b.type_name()}'", template: tpl.clone(), line: line, col: col }
+}
+
+fn cmp_ge(a: Value, b: Value, tpl: str, line: u64, col: u64) -> Value fails { Error } {
+    if compare_values(a, b) is .Some(o) {
+        let r = match o {
+            .Less => false,
+            .Equal => true,
+            .Greater => true,
+        }
+        return Value.Bool { value: r }
+    }
+    fail Error { message: "cannot compare '${a.type_name()}' and '${b.type_name()}'", template: tpl.clone(), line: line, col: col }
+}
+
+fn eval_binary(op: BinOp, left: Expr, right: Expr, ctx: Context, tpl: str, line: u64, col: u64) -> Value fails { Error } {
+    if op is BinOp.And {
+        let l = eval_expr(left, ctx, tpl)?
+        if !Value.is_truthy(l) {
+            return l
+        }
+        return eval_expr(right, ctx, tpl)?
+    }
+    if op is BinOp.Or {
+        let l = eval_expr(left, ctx, tpl)?
+        if Value.is_truthy(l) {
+            return l
+        }
+        return eval_expr(right, ctx, tpl)?
+    }
+    let a = eval_expr(left, ctx, tpl)?
+    let b = eval_expr(right, ctx, tpl)?
+    if op is BinOp.Add {
+        return add_values(a, b, tpl, line, col)?
+    }
+    if op is BinOp.Sub {
+        return sub_values(a, b, tpl, line, col)?
+    }
+    if op is BinOp.Mul {
+        return mul_values(a, b, tpl, line, col)?
+    }
+    if op is BinOp.Div {
+        return div_values(a, b, tpl, line, col)?
+    }
+    if op is BinOp.FloorDiv {
+        return floordiv_values(a, b, tpl, line, col)?
+    }
+    if op is BinOp.Mod {
+        return mod_values(a, b, tpl, line, col)?
+    }
+    if op is BinOp.Pow {
+        return pow_values(a, b, tpl, line, col)?
+    }
+    if op is BinOp.Concat {
+        return concat_values(a, b)
+    }
+    if op is BinOp.Eq {
+        return Value.Bool { value: Value.equals(a, b) }
+    }
+    if op is BinOp.Ne {
+        return Value.Bool { value: !Value.equals(a, b) }
+    }
+    if op is BinOp.Lt {
+        return cmp_op(a, b, .Less, tpl, line, col)?
+    }
+    if op is BinOp.Le {
+        return cmp_le(a, b, tpl, line, col)?
+    }
+    if op is BinOp.Gt {
+        return cmp_op(a, b, .Greater, tpl, line, col)?
+    }
+    if op is BinOp.Ge {
+        return cmp_ge(a, b, tpl, line, col)?
+    }
+    if op is BinOp.In {
+        return Value.Bool { value: in_values(a, b, tpl, line, col)? }
+    }
+    if op is BinOp.NotIn {
+        return Value.Bool { value: !in_values(a, b, tpl, line, col)? }
+    }
+    Value.Undefined
+}
+
+fn walk_owned(v: Value, steps: [Step], i: u64, ctx: Context, tpl: str, line: u64, col: u64) -> Value fails { Error } {
+    walk_value(v, steps, i, ctx, tpl, line, col)?
+}
+
+fn walk_value(v: view Value, steps: [Step], i: u64, ctx: Context, tpl: str, line: u64, col: u64) -> Value fails { Error } {
+    if i >= steps.len() {
+        return v.to_owned()
+    }
+    if v is Value.Undefined {
+        fail Error { message: "undefined value has no attribute", template: tpl.clone(), line: line, col: col }
+    }
+    let step = steps[i]
+    if step is Step.Attr { name } {
+        if attr_view(v, name) is .Some(w) {
+            return walk_value(w, steps, i + 1, ctx, tpl, line, col)?
+        }
+        if v is Value.Loop { index, length, depth } {
+            if loop_attr(index, length, depth, name) is .Some(x) {
+                return walk_owned(x, steps, i + 1, ctx, tpl, line, col)?
+            }
+        }
+        if i + 1 < steps.len() {
+            fail Error { message: "attribute '$name' is undefined", template: tpl.clone(), line: line, col: col }
+        }
+        return Value.Undefined
+    }
+    if step is Step.Index { index } {
+        let key = eval_expr(index, ctx, tpl)?
+        if key is Value.Int { value: idx } {
+            if index_int_view(v, idx) is .Some(w) {
+                return walk_value(w, steps, i + 1, ctx, tpl, line, col)?
+            }
+            if as_text_value(v) is .Some(s) {
+                if index_str_char(s, idx) is .Some(ch) {
+                    return walk_owned(ch, steps, i + 1, ctx, tpl, line, col)?
+                }
+            }
+            if i + 1 < steps.len() {
+                fail Error { message: "index $idx is undefined", template: tpl.clone(), line: line, col: col }
+            }
+            return Value.Undefined
+        }
+        if as_text_value(key) is .Some(k) {
+            if index_str_view(v, k) is .Some(w) {
+                return walk_value(w, steps, i + 1, ctx, tpl, line, col)?
+            }
+            if i + 1 < steps.len() {
+                fail Error { message: "key '$k' is undefined", template: tpl.clone(), line: line, col: col }
+            }
+            return Value.Undefined
+        }
+        if i + 1 < steps.len() {
+            fail Error { message: "key is undefined", template: tpl.clone(), line: line, col: col }
+        }
+        return Value.Undefined
+    }
+    Value.Undefined
+}
+
+fn eval_chain(base: view Expr, steps: Vec<Step>, ctx: Context, tpl: str, line: u64, col: u64) -> Value fails { Error } {
+    if base is Expr.Var { name } {
+        if ctx_lookup(ctx, name) is .Some(v) {
+            return walk_value(v, steps.view_of(), 0, ctx, tpl, line, col)?
+        }
+        fail Error { message: "'$name' is undefined", template: tpl.clone(), line: line, col: col }
+    }
+    let bv = eval_expr(base, ctx, tpl)?
+    walk_owned(bv, steps.view_of(), 0, ctx, tpl, line, col)?
+}
+
+fn make_range(args: Vec<Value>, tpl: str, line: u64, col: u64) -> Value fails { Error } {
+    let start: i64 = 0
+    let stop: i64 = 0
+    let step: i64 = 1
+    if args.len() == 1 {
+        stop = opt_i64(.Some(args[0].clone()), 0)
+    } else if args.len() >= 2 {
+        start = opt_i64(.Some(args[0].clone()), 0)
+        stop = opt_i64(.Some(args[1].clone()), 0)
+        if args.len() >= 3 {
+            step = opt_i64(.Some(args[2].clone()), 1)
+        }
+    } else {
+        fail Error { message: "range expects 1 to 3 arguments", template: tpl.clone(), line: line, col: col }
+    }
+    if step == 0 {
+        fail Error { message: "range step cannot be zero", template: tpl.clone(), line: line, col: col }
+    }
+    let out: Vec<Value> = []
+    let cur = start
+    if step > 0 {
+        while cur < stop {
+            out.push(Value.Int { value: cur })
+            cur += step
+        }
+    } else {
+        while cur > stop {
+            out.push(Value.Int { value: cur })
+            cur += step
+        }
+    }
+    Value.List { items: out }
+}
+
+fn call_method(obj: Value, name: str, args: Vec<Value>, kwargs: Vec<(str, Value)>, tpl: str, line: u64, col: u64) -> Option<Value> fails { Error } {
+    let _ = kwargs
+    if obj is Value.Map { entries } {
+        if name == "items" {
+            let out: Vec<Value> = []
+            for k in entries.keys_view() {
+                if entries.get_view(k) is .Some(v) {
+                    out.push(Value.List { items: [Value.Str { value: k.clone() }, v.to_owned()] })
+                }
+            }
+            return .Some(Value.List { items: out })
+        }
+        if name == "keys" {
+            let out: Vec<Value> = []
+            for k in entries.keys_view() {
+                out.push(Value.Str { value: k.clone() })
+            }
+            return .Some(Value.List { items: out })
+        }
+        if name == "values" {
+            let out: Vec<Value> = []
+            for k in entries.keys_view() {
+                if entries.get_view(k) is .Some(v) {
+                    out.push(v.to_owned())
+                }
+            }
+            return .Some(Value.List { items: out })
+        }
+        if name == "get" {
+            let key = opt_str(arg_at(args, 0), "")
+            let dflt = arg_at(args, 1) ?? Value.None
+            if entries.get_view(key) is .Some(v) {
+                return .Some(v.to_owned())
+            }
+            return .Some(dflt)
+        }
+    }
+    if as_text_value(obj) is .Some(s) {
+        if name == "upper" {
+            return .Some(Value.Str { value: ascii_upper(s) })
+        }
+        if name == "lower" {
+            return .Some(Value.Str { value: ascii_lower(s) })
+        }
+        if name == "strip" {
+            let chars = opt_str(arg_at(args, 0), "")
+            return .Some(Value.Str { value: trim_chars(s, chars) })
+        }
+        if name == "lstrip" {
+            let chars = opt_str(arg_at(args, 0), "")
+            let t = trim_chars(s, chars)
+            let _ = t
+            let mut_start: u64 = 0
+            while mut_start < s.len() {
+                let c = s.byte(mut_start)
+                if chars.is_empty() {
+                    if is_ws(c) {
+                        mut_start += 1
+                    } else {
+                        break
+                    }
+                } else if byte_in(chars, c) {
+                    mut_start += 1
+                } else {
+                    break
+                }
+            }
+            return .Some(Value.Str { value: s[mut_start..s.len()].clone() })
+        }
+        if name == "rstrip" {
+            let chars = opt_str(arg_at(args, 0), "")
+            let mut_end = s.len()
+            while mut_end > 0 {
+                let c = s.byte(mut_end - 1)
+                if chars.is_empty() {
+                    if is_ws(c) {
+                        mut_end -= 1
+                    } else {
+                        break
+                    }
+                } else if byte_in(chars, c) {
+                    mut_end -= 1
+                } else {
+                    break
+                }
+            }
+            return .Some(Value.Str { value: s[0..mut_end].clone() })
+        }
+        if name == "title" {
+            return .Some(Value.Str { value: title_case(s) })
+        }
+        if name == "capitalize" {
+            return .Some(Value.Str { value: capitalize_str(s) })
+        }
+        if name == "replace" {
+            let old = opt_str(arg_at(args, 0), "")
+            let new = opt_str(arg_at(args, 1), "")
+            let count = opt_i64(arg_at(args, 2), -1)
+            let b = std.text.Builder.new()
+            if old.is_empty() {
+                return .Some(Value.Str { value: own_str(s) })
+            }
+            let pos: u64 = 0
+            let done: i64 = 0
+            while pos <= s.len() {
+                if count >= 0 && done >= count {
+                    break
+                }
+                let at = s.find_from(old, pos) catch { std.NotFound { .. } => break }
+                b.push_str_range(s, pos, at - pos)
+                b.push_str(new)
+                pos = at + old.len()
+                done += 1
+            }
+            if pos < s.len() {
+                b.push_str_range(s, pos, s.len() - pos)
+            }
+            return .Some(Value.Str { value: b.to_str() })
+        }
+        if name == "split" {
+            let sep = opt_str(arg_at(args, 0), "")
+            let out: Vec<Value> = []
+            if sep.is_empty() {
+                for c in s.chars() {
+                    let b = std.text.Builder.new()
+                    b.push_scalar(c)
+                    out.push(Value.Str { value: b.to_str() })
+                }
+                return .Some(Value.List { items: out })
+            }
+            let pos: u64 = 0
+            while true {
+                let at = s.find_from(sep, pos) catch { std.NotFound { .. } => break }
+                out.push(Value.Str { value: s[pos..at].clone() })
+                pos = at + sep.len()
+            }
+            out.push(Value.Str { value: s[pos..s.len()].clone() })
+            return .Some(Value.List { items: out })
+        }
+        if name == "startswith" {
+            let p = opt_str(arg_at(args, 0), "")
+            return .Some(Value.Bool { value: s.starts_with(p) })
+        }
+        if name == "endswith" {
+            let p = opt_str(arg_at(args, 0), "")
+            return .Some(Value.Bool { value: s.ends_with(p) })
+        }
+        if name == "find" {
+            let p = opt_str(arg_at(args, 0), "")
+            let at = s.find(p) catch { std.NotFound { .. } => return .Some(Value.Int { value: -1 }) }
+            return .Some(Value.Int { value: at.to_i64() })
+        }
+        if name == "count" {
+            let p = opt_str(arg_at(args, 0), "")
+            if p.is_empty() {
+                return .Some(Value.Int { value: char_len(s).to_i64() })
+            }
+            let n: i64 = 0
+            let pos: u64 = 0
+            while true {
+                let at = s.find_from(p, pos) catch { std.NotFound { .. } => break }
+                n += 1
+                pos = at + p.len()
+            }
+            return .Some(Value.Int { value: n })
+        }
+        if name == "join" {
+            let items = to_list(arg_at(args, 0) ?? Value.List { items: [] }, tpl, line, col)?
+            let b = std.text.Builder.new()
+            let i: u64 = 0
+            while i < items.len() {
+                if i > 0 {
+                    b.push_str(s)
+                }
+                write_value(mut b, items[i], false)
+                i += 1
+            }
+            return .Some(Value.Str { value: b.to_str() })
+        }
+    }
+    if obj is Value.List { items } {
+        if name == "count" {
+            let needle = arg_at(args, 0) ?? Value.Undefined
+            let n: i64 = 0
+            for it in items {
+                if Value.equals(it, needle) {
+                    n += 1
+                }
+            }
+            return .Some(Value.Int { value: n })
+        }
+        if name == "index" {
+            let needle = arg_at(args, 0) ?? Value.Undefined
+            let i: u64 = 0
+            while i < items.len() {
+                if Value.equals(items[i], needle) {
+                    return .Some(Value.Int { value: i.to_i64() })
+                }
+                i += 1
+            }
+            fail Error { message: "list.index: value not found", template: tpl.clone(), line: line, col: col }
+        }
+    }
+    .None
+}
+
+fn eval_call(callee: Expr, args: Vec<Expr>, kwargs: Vec<(str, Expr)>, ctx: Context, tpl: str, line: u64, col: u64) -> Value fails { Error } {
+    if callee is Expr.Var { name } {
+        let a = eval_args(args, ctx, tpl)?
+        let kw = eval_kwargs(kwargs, ctx, tpl)?
+        if name == "range" {
+            return make_range(a, tpl, line, col)?
+        }
+        if name == "dict" {
+            let m: Map<str, Value> = Map.new()
+            for (k, v) in kw {
+                m.insert(k.clone(), v.clone())
+            }
+            if a.len() >= 1 {
+                if a[0] is Value.Map { entries } {
+                    for k in entries.keys_view() {
+                        if entries.get_view(k) is .Some(v) {
+                            m.insert(k.clone(), v.to_owned())
+                        }
+                    }
+                }
+            }
+            return Value.Map { entries: m }
+        }
+        if name == "namespace" {
+            let m: Map<str, Value> = Map.new()
+            for (k, v) in kw {
+                m.insert(k.clone(), v.clone())
+            }
+            return Value.Map { entries: m }
+        }
+        fail Error { message: "no function named '$name'", template: tpl.clone(), line: line, col: col }
+    }
+    if callee is Expr.Chain { base, steps, .. } {
+        if steps.len() > 0 {
+            let last = steps[steps.len() - 1]
+            if last is Step.Attr { name } {
+                let obj: Value = if steps.len() == 1 {
+                    eval_expr(Box.view(base), ctx, tpl)?
+                } else {
+                    let prefix: Vec<Step> = []
+                    let i: u64 = 0
+                    while i + 1 < steps.len() {
+                        prefix.push(steps[i].clone())
+                        i += 1
+                    }
+                    eval_chain(Box.view(base), prefix, ctx, tpl, line, col)?
+                }
+                let a = eval_args(args, ctx, tpl)?
+                let kw = eval_kwargs(kwargs, ctx, tpl)?
+                let res = call_method(obj, name, a, kw, tpl, line, col)?
+                if res is .Some(v) {
+                    return v
+                }
+                fail Error { message: "no method named '$name' on ${obj.type_name()}", template: tpl.clone(), line: line, col: col }
+            }
+        }
+    }
+    fail Error { message: "value is not callable", template: tpl.clone(), line: line, col: col }
+}
+
+pub fn eval_expr(e: Expr, ctx: Context, tpl: str) -> Value fails { Error } {
+    match e {
+        Expr.Const { value, .. } => value.clone(),
+        Expr.Var { name, .. } => {
+            if ctx_lookup(ctx, name) is .Some(v) {
+                v.to_owned()
+            } else {
+                Value.Undefined
+            }
+        }
+        Expr.Chain { base, steps, line, col } => eval_chain(Box.view(base), steps, ctx, tpl, line, col)?,
+        Expr.Call { callee, args, kwargs, line, col } => eval_call(Box.view(callee), args, kwargs, ctx, tpl, line, col)?,
+        Expr.Filter { expr, name, args, kwargs, line, col } => {
+            let v = eval_expr(Box.view(expr), ctx, tpl)?
+            let a = eval_args(args, ctx, tpl)?
+            let kw = eval_kwargs(kwargs, ctx, tpl)?
+            apply_filter(name, v, a, kw, tpl, line, col)?
+        }
+        Expr.Test { expr, name, args, kwargs, negated, line, col } => {
+            let v = eval_expr(Box.view(expr), ctx, tpl)?
+            let a = eval_args(args, ctx, tpl)?
+            let kw = eval_kwargs(kwargs, ctx, tpl)?
+            let r = apply_test(name, v, a, kw, tpl, line, col)?
+            Value.Bool { value: if negated { !r } else { r } }
+        }
+        Expr.Unary { op, expr, line, col } => {
+            let v = eval_expr(Box.view(expr), ctx, tpl)?
+            if op is UnaryOp.Not {
+                return Value.Bool { value: !Value.is_truthy(v) }
+            }
+            if op is UnaryOp.Neg {
+                return neg_value(v, tpl, line, col)?
+            }
+            if v is Value.Int { .. } || v is Value.Float { .. } || v is Value.Bool { .. } {
+                return v
+            }
+            fail Error { message: "bad operand type for unary +: ${v.type_name()}", template: tpl.clone(), line: line, col: col }
+        }
+        Expr.Binary { op, left, right, line, col } => eval_binary(op, Box.view(left), Box.view(right), ctx, tpl, line, col)?,
+        Expr.List { items, .. } => {
+            let out: Vec<Value> = []
+            for it in items {
+                out.push(eval_expr(it, ctx, tpl)?)
+            }
+            Value.List { items: out }
+        }
+        Expr.Dict { entries, .. } => {
+            let m: Map<str, Value> = Map.new()
+            for (k, v) in entries {
+                let kv = eval_expr(k, ctx, tpl)?
+                let vv = eval_expr(v, ctx, tpl)?
+                m.insert(Value.to_display(kv), vv)
+            }
+            Value.Map { entries: m }
+        }
+        Expr.Cond { cond, then, otherwise, .. } => {
+            let c = eval_expr(Box.view(cond), ctx, tpl)?
+            if Value.is_truthy(c) {
+                return eval_expr(Box.view(then), ctx, tpl)?
+            }
+            if otherwise is .Some(o) {
+                return eval_expr(Box.view(o), ctx, tpl)?
+            }
+            Value.Undefined
+        }
+    }
+}
+
+fn write_chain(mut out: std.text.Builder, v: view Value, steps: [Step], i: u64, ctx: Context, autoescape: bool, tpl: str, line: u64, col: u64) -> bool fails { Error } {
+    if i >= steps.len() {
+        write_value(mut out, v, autoescape)
+        return true
+    }
+    let step = steps[i]
+    if step is Step.Attr { name } {
+        if attr_view(v, name) is .Some(w) {
+            return write_chain(mut out, w, steps, i + 1, ctx, autoescape, tpl, line, col)?
+        }
+        if v is Value.Loop { index, length, depth } {
+            if loop_attr(index, length, depth, name) is .Some(x) {
+                if i + 1 >= steps.len() {
+                    write_value(mut out, x, autoescape)
+                    return true
+                }
+                return false
+            }
+        }
+        return false
+    }
+    if step is Step.Index { index } {
+        if index is Expr.Const { value } {
+            if value is Value.Int { value: idx } {
+                if index_int_view(v, idx) is .Some(w) {
+                    return write_chain(mut out, w, steps, i + 1, ctx, autoescape, tpl, line, col)?
+                }
+                if as_text_value(v) is .Some(s) {
+                    if index_str_char(s, idx) is .Some(ch) {
+                        if i + 1 >= steps.len() {
+                            write_value(mut out, ch, autoescape)
+                            return true
+                        }
+                        return false
+                    }
+                }
+                return false
+            }
+            if as_text_value(value) is .Some(k) {
+                if index_str_view(v, k) is .Some(w) {
+                    return write_chain(mut out, w, steps, i + 1, ctx, autoescape, tpl, line, col)?
+                }
+                return false
+            }
+        }
+        return false
+    }
+    false
+}
+
+fn write_expr(mut out: std.text.Builder, e: Expr, ctx: Context, autoescape: bool, tpl: str, line: u64, col: u64) fails { Error } {
+    if e is Expr.Var { name } {
+        if ctx_lookup(ctx, name) is .Some(v) {
+            write_value(mut out, v, autoescape)
+        }
+        return
+    }
+    if e is Expr.Chain { base, steps, .. } {
+        if Box.view(base) is Expr.Var { name } {
+            if ctx_lookup(ctx, name) is .Some(v) {
+                if write_chain(mut out, v, steps.view_of(), 0, ctx, autoescape, tpl, line, col)? {
+                    return
+                }
+            }
+        }
+    }
+    let v = eval_expr(e, ctx, tpl)?
+    write_value(mut out, v, autoescape)
+}
+
+fn bind_loop_vars(mut ctx: Context, var: str, var2: str, move item: Value, index: u64, length: u64) {
+    if var2.is_empty() {
+        ctx_assign(mut ctx, var, move item)
+    } else {
+        if item is Value.List { items } {
+            if items.len() >= 2 {
+                ctx_assign(mut ctx, var, items[0].clone())
+                ctx_assign(mut ctx, var2, items[1].clone())
+            } else {
+                ctx_assign(mut ctx, var, Value.Undefined)
+                ctx_assign(mut ctx, var2, Value.Undefined)
+            }
+        } else {
+            ctx_assign(mut ctx, var, move item)
+            ctx_assign(mut ctx, var2, Value.Undefined)
+        }
+    }
+    ctx_assign(mut ctx, "loop", Value.Loop { index: index, length: length, depth: 1 })
+}
+
+fn run_loop_items(move items: Vec<Value>, var: str, body: Vec<Node>, mut ctx: Context, blocks: Map<str, BlockDef>, cache: Map<str, Template>, tpl: str, base_dir: str, mut out: std.text.Builder, depth: u64) -> () needs { std.sys.Fs } fails { Error } {
+    let n = items.len()
+    let mark = ctx_mark(ctx)
+    ctx_set(mut ctx, "loop", Value.Loop { index: 1, length: n, depth: 1 })
+    ctx.loops.push(LoopBinding { name: var.clone(), items: items, index: 0 })
+    let i: u64 = 0
+    while i < n {
+        let top = ctx.loops.len() - 1
+        ctx.loops[top].index = i
+        ctx_assign(mut ctx, "loop", Value.Loop { index: i + 1, length: n, depth: 1 })
+        let body_mark = ctx_mark(ctx)
+        render_nodes(body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+        ctx_pop(mut ctx, body_mark)
+        i += 1
+    }
+    let _ = ctx.loops.pop() catch { std.NotFound { .. } => LoopBinding { name: "", items: [], index: 0 } }
+    ctx_pop(mut ctx, mark)
+}
+
+fn render_for(var: str, var2: str, iter: Expr, body: Vec<Node>, else_body: Vec<Node>, mut ctx: Context, blocks: Map<str, BlockDef>, cache: Map<str, Template>, tpl: str, base_dir: str, mut out: std.text.Builder, depth: u64) -> () needs { std.sys.Fs } fails { Error } {
+    let seq = eval_expr(iter, ctx, tpl)?
+    if var2.is_empty() {
+        match move seq {
+            Value.List { items } => {
+                if items.len() == 0 {
+                    render_nodes(else_body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+                    return
+                }
+                run_loop_items(move items, var, body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+                return
+            }
+            Value.Map { entries } => {
+                let keys = entries.keys_view()
+                if keys.len() == 0 {
+                    render_nodes(else_body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+                    return
+                }
+                let items: Vec<Value> = []
+                for k in keys {
+                    items.push(Value.Str { value: k.clone() })
+                }
+                run_loop_items(move items, var, body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+                return
+            }
+            Value.Str { value } => {
+                let items = chars_to_list(value)
+                if items.len() == 0 {
+                    render_nodes(else_body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+                    return
+                }
+                run_loop_items(move items, var, body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+                return
+            }
+            Value.Safe { value } => {
+                let items = chars_to_list(value)
+                if items.len() == 0 {
+                    render_nodes(else_body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+                    return
+                }
+                run_loop_items(move items, var, body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+                return
+            }
+            other => fail Error { message: "value of type '${other.type_name()}' is not iterable", template: tpl.clone(), line: 1, col: 1 },
+        }
+    }
+    // tuple unpacking: for k, v in ...
+    let items: Vec<Value> = to_list(seq, tpl, 1, 1)?
+    let n = items.len()
+    if n == 0 {
+        render_nodes(else_body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+        return
+    }
+    let mark = ctx_mark(ctx)
+    ctx_set(mut ctx, var, Value.Undefined)
+    ctx_set(mut ctx, var2, Value.Undefined)
+    ctx_set(mut ctx, "loop", Value.Loop { index: 1, length: n, depth: 1 })
+    let i: u64 = 0
+    while i < n {
+        bind_loop_vars(mut ctx, var, var2, items[i].clone(), i + 1, n)
+        let body_mark = ctx_mark(ctx)
+        render_nodes(body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+        ctx_pop(mut ctx, body_mark)
+        i += 1
+    }
+    ctx_pop(mut ctx, mark)
+}
+
+fn render_nodes(nodes: Vec<Node>, mut ctx: Context, blocks: Map<str, BlockDef>, cache: Map<str, Template>, tpl: str, base_dir: str, mut out: std.text.Builder, depth: u64) -> () needs { std.sys.Fs } fails { Error } {
+    for node in nodes {
+        if node is Node.Text { text } {
+            out.push_str(text)
+        } else if node is Node.Output { expr, line, col } {
+            write_expr(mut out, expr, ctx, ctx.autoescape, tpl, line, col)?
+        } else if node is Node.If { branches, else_body, .. } {
+            let taken = false
+            for br in branches {
+                if !taken {
+                    let v = eval_expr(br.cond, ctx, tpl)?
+                    if Value.is_truthy(v) {
+                        render_nodes(br.body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+                        taken = true
+                    }
+                }
+            }
+            if !taken {
+                render_nodes(else_body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+            }
+        } else if node is Node.For { var, var2, iter, body, else_body, .. } {
+            render_for(var, var2, iter, body, else_body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+        } else if node is Node.Set { name, expr, .. } {
+            let v = eval_expr(expr, ctx, tpl)?
+            ctx_set(mut ctx, name, move v)
+        } else if node is Node.Include { path, line, col } {
+            let pv = eval_expr(path, ctx, tpl)?
+            let rel = Value.to_display(pv)
+            let full = resolve_path(base_dir, rel)
+            let empty: Map<str, BlockDef> = Map.new()
+            if cache.get_view(full) is .Some(t) {
+                render_template(t.nodes, t.name, base_dir, mut ctx, empty, cache, mut out, depth + 1)?
+            } else {
+                let src = read_template(full, tpl, line, col)?
+                let nodes = parse_template(src, full)?
+                render_template(nodes, full, base_dir, mut ctx, empty, cache, mut out, depth + 1)?
+            }
+        } else if node is Node.Extends { .. } {
+            // handled by render_template
+        } else if node is Node.Block { name, body, .. } {
+            let mark = ctx_mark(ctx)
+            if blocks.get_view(name) is .Some(bd) {
+                render_nodes(bd.body, mut ctx, blocks, cache, bd.tpl, bd.base_dir, mut out, depth + 1)?
+            } else {
+                render_nodes(body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth + 1)?
+            }
+            ctx_pop(mut ctx, mark)
+        } else if node is Node.Autoescape { enabled, body, .. } {
+            let v = eval_expr(enabled, ctx, tpl)?
+            let old = ctx.autoescape
+            ctx.autoescape = Value.is_truthy(v)
+            render_nodes(body, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+            ctx.autoescape = old
+        }
+    }
+}
+
+fn collect_deps(nodes: Vec<Node>, base_dir: str, mut out: Vec<str>) {
+    for node in nodes {
+        if node is Node.Extends { path, .. } {
+            if path is Expr.Const { value } {
+                if as_text_value(value) is .Some(rel) {
+                    out.push(resolve_path(base_dir, rel))
+                }
+            }
+        } else if node is Node.Include { path, .. } {
+            if path is Expr.Const { value } {
+                if as_text_value(value) is .Some(rel) {
+                    out.push(resolve_path(base_dir, rel))
+                }
+            }
+        } else if node is Node.If { branches, else_body, .. } {
+            for br in branches {
+                collect_deps(br.body, base_dir, mut out)
+            }
+            collect_deps(else_body, base_dir, mut out)
+        } else if node is Node.For { body, else_body, .. } {
+            collect_deps(body, base_dir, mut out)
+            collect_deps(else_body, base_dir, mut out)
+        } else if node is Node.Block { body, .. } {
+            collect_deps(body, base_dir, mut out)
+        } else if node is Node.Autoescape { body, .. } {
+            collect_deps(body, base_dir, mut out)
+        }
+    }
+}
+
+pub fn render_template(nodes: Vec<Node>, tpl: str, base_dir: str, mut ctx: Context, blocks: Map<str, BlockDef>, cache: Map<str, Template>, mut out: std.text.Builder, depth: u64) -> () needs { std.sys.Fs } fails { Error } {
+    if depth > 64 {
+        fail Error { message: "template recursion limit exceeded", template: tpl.clone(), line: 1, col: 1 }
+    }
+    let ext: Option<Expr> = .None
+    let ext_line: u64 = 1
+    let ext_col: u64 = 1
+    for node in nodes {
+        if node is Node.Extends { path, line, col } {
+            if ext is .None {
+                ext = .Some(path.clone())
+                ext_line = line
+                ext_col = col
+            }
+        }
+    }
+    if ext is .None {
+        render_nodes(nodes, mut ctx, blocks, cache, tpl, base_dir, mut out, depth)?
+        return
+    }
+    let merged: Map<str, BlockDef> = Map.new()
+    for node in nodes {
+        if node is Node.Block { name, body, .. } {
+            merged.insert(name.clone(), BlockDef { name: name.clone(), body: body.clone(), tpl: tpl.clone(), base_dir: base_dir.clone() })
+        }
+    }
+    for k in blocks.keys_view() {
+        if blocks.get_view(k) is .Some(bd) {
+            merged.insert(k.clone(), bd.to_owned())
+        }
+    }
+    for node in nodes {
+        if node is Node.Set { name, expr, .. } {
+            let v = eval_expr(expr, ctx, tpl)?
+            ctx_set(mut ctx, name, move v)
+        }
+    }
+    let path_expr = ext ?? Expr.Const { value: Value.None, line: 1, col: 1 }
+    let pv = eval_expr(path_expr, ctx, tpl)?
+    let rel = Value.to_display(pv)
+    let full = resolve_path(base_dir, rel)
+    if cache.get_view(full) is .Some(t) {
+        render_template(t.nodes, t.name, base_dir, mut ctx, merged, cache, mut out, depth + 1)?
+    } else {
+        let src = read_template(full, tpl, ext_line, ext_col)?
+        let nodes = parse_template(src, full)?
+        render_template(nodes, full, base_dir, mut ctx, merged, cache, mut out, depth + 1)?
+    }
+}

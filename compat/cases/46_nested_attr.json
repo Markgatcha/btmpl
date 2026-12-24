@@ -1,0 +1,16 @@
+{
+ "user": {
+  "address": {
+   "city": "Paris",
+   "zip": "75001"
+  }
+ },
+ "users": [
+  {
+   "name": "A"
+  },
+  {
+   "name": "B"
+  }
+ ]
+}

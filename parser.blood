@@ -1,0 +1,810 @@
+namespace btmpl
+
+pub enum Step {
+    Attr { name: str },
+    Index { index: Expr },
+}
+
+pub enum UnaryOp {
+    Neg,
+    Pos,
+    Not,
+}
+
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    FloorDiv,
+    Mod,
+    Pow,
+    Concat,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+    In,
+    NotIn,
+}
+
+pub enum Expr {
+    Const { value: Value, line: u64, col: u64 },
+    Var { name: str, line: u64, col: u64 },
+    Chain { base: Box<Expr>, steps: Vec<Step>, line: u64, col: u64 },
+    Call { callee: Box<Expr>, args: Vec<Expr>, kwargs: Vec<(str, Expr)>, line: u64, col: u64 },
+    Filter { expr: Box<Expr>, name: str, args: Vec<Expr>, kwargs: Vec<(str, Expr)>, line: u64, col: u64 },
+    Test { expr: Box<Expr>, name: str, args: Vec<Expr>, kwargs: Vec<(str, Expr)>, negated: bool, line: u64, col: u64 },
+    Unary { op: UnaryOp, expr: Box<Expr>, line: u64, col: u64 },
+    Binary { op: BinOp, left: Box<Expr>, right: Box<Expr>, line: u64, col: u64 },
+    List { items: Vec<Expr>, line: u64, col: u64 },
+    Dict { entries: Vec<(Expr, Expr)>, line: u64, col: u64 },
+    Cond { cond: Box<Expr>, then: Box<Expr>, otherwise: Option<Box<Expr>>, line: u64, col: u64 },
+}
+
+pub struct Branch {
+    pub cond: Expr,
+    pub body: Vec<Node>,
+}
+
+pub enum Node {
+    Text { text: str },
+    Output { expr: Expr, line: u64, col: u64 },
+    If { branches: Vec<Branch>, else_body: Vec<Node>, line: u64, col: u64 },
+    For { var: str, var2: str, iter: Expr, body: Vec<Node>, else_body: Vec<Node>, line: u64, col: u64 },
+    Set { name: str, expr: Expr, line: u64, col: u64 },
+    Include { path: Expr, line: u64, col: u64 },
+    Extends { path: Expr, line: u64, col: u64 },
+    Block { name: str, body: Vec<Node>, line: u64, col: u64 },
+    Autoescape { enabled: Expr, body: Vec<Node>, line: u64, col: u64 },
+}
+
+struct Parser {
+    toks: Vec<Token>,
+    pos: u64,
+    tpl: str,
+}
+
+fn tok_kind_at(p: Parser, off: u64) -> TokKind {
+    let i = p.pos + off
+    if i < p.toks.len() {
+        p.toks[i].kind
+    } else {
+        TokKind.Eof
+    }
+}
+
+fn tok_text_at(p: Parser, off: u64) -> str {
+    let i = p.pos + off
+    if i < p.toks.len() {
+        p.toks[i].text.clone()
+    } else {
+        ""
+    }
+}
+
+fn tok_line_at(p: Parser, off: u64) -> u64 {
+    let i = p.pos + off
+    if i < p.toks.len() {
+        p.toks[i].line
+    } else {
+        1
+    }
+}
+
+fn tok_col_at(p: Parser, off: u64) -> u64 {
+    let i = p.pos + off
+    if i < p.toks.len() {
+        p.toks[i].col
+    } else {
+        1
+    }
+}
+
+fn parse_error(p: Parser, line: u64, col: u64, message: str) -> Error {
+    Error { message: message.clone(), template: p.tpl.clone(), line: line, col: col }
+}
+
+fn here_error(p: Parser, message: str) -> Error {
+    Error { message: message.clone(), template: p.tpl.clone(), line: tok_line_at(p, 0), col: tok_col_at(p, 0) }
+}
+
+fn advance(mut p: Parser) {
+    if p.pos < p.toks.len() {
+        p.pos += 1
+    }
+}
+
+fn at_op(p: Parser, op: str) -> bool {
+    if tok_kind_at(p, 0) is TokKind.Op {
+        tok_text_at(p, 0) == op
+    } else {
+        false
+    }
+}
+
+fn at_ident(p: Parser, word: str) -> bool {
+    if tok_kind_at(p, 0) is TokKind.Ident {
+        tok_text_at(p, 0) == word
+    } else {
+        false
+    }
+}
+
+fn expect_op(mut p: Parser, op: str) fails { Error } {
+    if at_op(p, op) {
+        advance(mut p)
+    } else {
+        fail here_error(p, "expected '$op'")
+    }
+}
+
+fn expect_ident(mut p: Parser) -> str fails { Error } {
+    if tok_kind_at(p, 0) is TokKind.Ident {
+        let name = tok_text_at(p, 0)
+        advance(mut p)
+        name
+    } else {
+        fail here_error(p, "expected a name")
+    }
+}
+
+fn expect_member(mut p: Parser) -> str fails { Error } {
+    let k = tok_kind_at(p, 0)
+    if k is TokKind.Ident || k is TokKind.Int {
+        let name = tok_text_at(p, 0)
+        advance(mut p)
+        name
+    } else {
+        fail here_error(p, "expected an attribute name after '.'")
+    }
+}
+
+fn expect_kind(mut p: Parser, kind: TokKind, what: str) fails { Error } {
+    if tok_kind_at(p, 0) == kind {
+        advance(mut p)
+    } else {
+        fail here_error(p, "expected $what")
+    }
+}
+
+fn in_list(words: Vec<str>, word: str) -> bool {
+    for w in words {
+        if w == word {
+            return true
+        }
+    }
+    false
+}
+
+fn parse_int_literal(text: str, tpl: str, line: u64, col: u64) -> Value fails { Error } {
+    if text.len() > 2 && text.byte(0) == '0' {
+        let c1 = text.byte(1)
+        if c1 == 'x' || c1 == 'X' {
+            let rest = text[2..text.len()]
+            let n = std.num.parse_i64_radix(rest, 16) catch {
+                std.Malformed { .. } => fail Error { message: "invalid integer literal '$text'", template: tpl.clone(), line: line, col: col },
+                std.Overflow { .. } => fail Error { message: "integer literal out of range: '$text'", template: tpl.clone(), line: line, col: col },
+            }
+            return Value.Int { value: n }
+        }
+        if c1 == 'o' || c1 == 'O' {
+            let rest = text[2..text.len()]
+            let n = std.num.parse_i64_radix(rest, 8) catch {
+                std.Malformed { .. } => fail Error { message: "invalid integer literal '$text'", template: tpl.clone(), line: line, col: col },
+                std.Overflow { .. } => fail Error { message: "integer literal out of range: '$text'", template: tpl.clone(), line: line, col: col },
+            }
+            return Value.Int { value: n }
+        }
+        if c1 == 'b' || c1 == 'B' {
+            let rest = text[2..text.len()]
+            let n = std.num.parse_i64_radix(rest, 2) catch {
+                std.Malformed { .. } => fail Error { message: "invalid integer literal '$text'", template: tpl.clone(), line: line, col: col },
+                std.Overflow { .. } => fail Error { message: "integer literal out of range: '$text'", template: tpl.clone(), line: line, col: col },
+            }
+            return Value.Int { value: n }
+        }
+    }
+    let n = std.num.parse_i64(text) catch {
+        std.Malformed { .. } => fail Error { message: "invalid integer literal '$text'", template: tpl.clone(), line: line, col: col },
+        std.Overflow { .. } => return Value.Float { value: std.num.parse_f64(text) ?? 0.0 },
+    }
+    Value.Int { value: n }
+}
+
+fn expr_pos(e: Expr) -> (u64, u64) {
+    match e {
+        Expr.Const { line, col, .. } => (line, col),
+        Expr.Var { line, col, .. } => (line, col),
+        Expr.Chain { line, col, .. } => (line, col),
+        Expr.Call { line, col, .. } => (line, col),
+        Expr.Filter { line, col, .. } => (line, col),
+        Expr.Test { line, col, .. } => (line, col),
+        Expr.Unary { line, col, .. } => (line, col),
+        Expr.Binary { line, col, .. } => (line, col),
+        Expr.List { line, col, .. } => (line, col),
+        Expr.Dict { line, col, .. } => (line, col),
+        Expr.Cond { line, col, .. } => (line, col),
+    }
+}
+
+fn parse_expression(mut p: Parser) -> Expr fails { Error } {
+    parse_cond(mut p)?
+}
+
+fn parse_cond(mut p: Parser) -> Expr fails { Error } {
+    let e = parse_or(mut p)?
+    if at_ident(p, "if") {
+        let (line, col) = expr_pos(e)
+        advance(mut p)
+        let cond = parse_or(mut p)?
+        let otherwise: Option<Box<Expr>> = .None
+        if at_ident(p, "else") {
+            advance(mut p)
+            otherwise = .Some(Box.new(parse_cond(mut p)?))
+        }
+        return Expr.Cond { cond: Box.new(cond), then: Box.new(e), otherwise: otherwise, line: line, col: col }
+    }
+    e
+}
+
+fn parse_or(mut p: Parser) -> Expr fails { Error } {
+    let left = parse_and(mut p)?
+    while at_ident(p, "or") {
+        advance(mut p)
+        let right = parse_and(mut p)?
+        let (line, col) = expr_pos(left)
+        left = Expr.Binary { op: BinOp.Or, left: Box.new(left), right: Box.new(right), line: line, col: col }
+    }
+    left
+}
+
+fn parse_and(mut p: Parser) -> Expr fails { Error } {
+    let left = parse_not(mut p)?
+    while at_ident(p, "and") {
+        advance(mut p)
+        let right = parse_not(mut p)?
+        let (line, col) = expr_pos(left)
+        left = Expr.Binary { op: BinOp.And, left: Box.new(left), right: Box.new(right), line: line, col: col }
+    }
+    left
+}
+
+fn parse_not(mut p: Parser) -> Expr fails { Error } {
+    if at_ident(p, "not") {
+        let line = tok_line_at(p, 0)
+        let col = tok_col_at(p, 0)
+        advance(mut p)
+        let e = parse_not(mut p)?
+        return Expr.Unary { op: UnaryOp.Not, expr: Box.new(e), line: line, col: col }
+    }
+    parse_compare(mut p)?
+}
+
+fn starts_test_arg(p: Parser) -> bool {
+    let k = tok_kind_at(p, 0)
+    if k is TokKind.Int || k is TokKind.Float || k is TokKind.Str {
+        return true
+    }
+    if k is TokKind.Op {
+        let t = tok_text_at(p, 0)
+        return t == "[" || t == "{" || t == "("
+    }
+    if k is TokKind.Ident {
+        let t = tok_text_at(p, 0)
+        return !(t == "and" || t == "or" || t == "not" || t == "in" || t == "is" || t == "if" || t == "else")
+    }
+    false
+}
+
+fn parse_compare(mut p: Parser) -> Expr fails { Error } {
+    let first = parse_math1(mut p)?
+    let operands: Vec<Expr> = [first]
+    let ops: Vec<BinOp> = []
+    let lines: Vec<(u64, u64)> = []
+    while true {
+        let last = operands.len() - 1
+        let (line, col) = expr_pos(operands[last])
+        if tok_kind_at(p, 0) is TokKind.Op {
+            let op = tok_text_at(p, 0)
+            if op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" {
+                advance(mut p)
+                let right = parse_math1(mut p)?
+                let bop = if op == "==" { BinOp.Eq } else if op == "!=" { BinOp.Ne } else if op == "<" { BinOp.Lt } else if op == "<=" { BinOp.Le } else if op == ">" { BinOp.Gt } else { BinOp.Ge }
+                ops.push(bop)
+                operands.push(right)
+                lines.push((line, col))
+                continue
+            }
+        }
+        if at_ident(p, "in") {
+            advance(mut p)
+            let right = parse_math1(mut p)?
+            ops.push(BinOp.In)
+            operands.push(right)
+            lines.push((line, col))
+            continue
+        }
+        if at_ident(p, "not") && tok_kind_at(p, 1) is TokKind.Ident && tok_text_at(p, 1) == "in" {
+            advance(mut p)
+            advance(mut p)
+            let right = parse_math1(mut p)?
+            ops.push(BinOp.NotIn)
+            operands.push(right)
+            lines.push((line, col))
+            continue
+        }
+        break
+    }
+    if ops.len() == 0 {
+        return operands[0].clone()
+    }
+    if ops.len() == 1 {
+        let a = operands[0].clone()
+        let b = operands[1].clone()
+        let (line, col) = lines[0]
+        return Expr.Binary { op: ops[0], left: Box.new(a), right: Box.new(b), line: line, col: col }
+    }
+    // chained comparison: a < b < c  =>  (a < b) and (b < c)
+    let (l0, c0) = lines[0]
+    let acc = Expr.Binary { op: ops[0], left: Box.new(operands[0].clone()), right: Box.new(operands[1].clone()), line: l0, col: c0 }
+    let i: u64 = 1
+    while i < ops.len() {
+        let (li, ci) = lines[i]
+        let cmp = Expr.Binary { op: ops[i], left: Box.new(operands[i].clone()), right: Box.new(operands[i + 1].clone()), line: li, col: ci }
+        acc = Expr.Binary { op: BinOp.And, left: Box.new(acc), right: Box.new(cmp), line: li, col: ci }
+        i += 1
+    }
+    acc
+}
+
+fn parse_math1(mut p: Parser) -> Expr fails { Error } {
+    let left = parse_concat(mut p)?
+    while true {
+        if at_op(p, "+") {
+            advance(mut p)
+            let right = parse_concat(mut p)?
+            let (line, col) = expr_pos(left)
+            left = Expr.Binary { op: BinOp.Add, left: Box.new(left), right: Box.new(right), line: line, col: col }
+        } else if at_op(p, "-") {
+            advance(mut p)
+            let right = parse_concat(mut p)?
+            let (line, col) = expr_pos(left)
+            left = Expr.Binary { op: BinOp.Sub, left: Box.new(left), right: Box.new(right), line: line, col: col }
+        } else {
+            break
+        }
+    }
+    left
+}
+
+fn parse_concat(mut p: Parser) -> Expr fails { Error } {
+    let left = parse_math2(mut p)?
+    while at_op(p, "~") {
+        advance(mut p)
+        let right = parse_math2(mut p)?
+        let (line, col) = expr_pos(left)
+        left = Expr.Binary { op: BinOp.Concat, left: Box.new(left), right: Box.new(right), line: line, col: col }
+    }
+    left
+}
+
+fn parse_math2(mut p: Parser) -> Expr fails { Error } {
+    let left = parse_pow(mut p)?
+    while true {
+        let op = if tok_kind_at(p, 0) is TokKind.Op { tok_text_at(p, 0) } else { "" }
+        if op == "*" || op == "/" || op == "//" || op == "%" {
+            advance(mut p)
+            let right = parse_pow(mut p)?
+            let bop = if op == "*" { BinOp.Mul } else if op == "/" { BinOp.Div } else if op == "//" { BinOp.FloorDiv } else { BinOp.Mod }
+            let (line, col) = expr_pos(left)
+            left = Expr.Binary { op: bop, left: Box.new(left), right: Box.new(right), line: line, col: col }
+        } else {
+            break
+        }
+    }
+    left
+}
+
+fn parse_pow(mut p: Parser) -> Expr fails { Error } {
+    let left = parse_unary(mut p)?
+    while at_op(p, "**") {
+        advance(mut p)
+        let right = parse_unary(mut p)?
+        let (line, col) = expr_pos(left)
+        left = Expr.Binary { op: BinOp.Pow, left: Box.new(left), right: Box.new(right), line: line, col: col }
+    }
+    left
+}
+
+fn parse_unary(mut p: Parser) -> Expr fails { Error } {
+    let line = tok_line_at(p, 0)
+    let col = tok_col_at(p, 0)
+    if at_op(p, "-") {
+        advance(mut p)
+        let inner = parse_unary_no_filter(mut p)?
+        let e = Expr.Unary { op: UnaryOp.Neg, expr: Box.new(inner), line: line, col: col }
+        return parse_filter_expr(mut p, move e)?
+    }
+    if at_op(p, "+") {
+        advance(mut p)
+        let inner = parse_unary_no_filter(mut p)?
+        let e = Expr.Unary { op: UnaryOp.Pos, expr: Box.new(inner), line: line, col: col }
+        return parse_filter_expr(mut p, move e)?
+    }
+    let prim = parse_primary(mut p)?
+    let e = parse_postfix_ops(mut p, move prim)?
+    parse_filter_expr(mut p, move e)?
+}
+
+fn parse_unary_no_filter(mut p: Parser) -> Expr fails { Error } {
+    let line = tok_line_at(p, 0)
+    let col = tok_col_at(p, 0)
+    if at_op(p, "-") {
+        advance(mut p)
+        let inner = parse_unary_no_filter(mut p)?
+        return Expr.Unary { op: UnaryOp.Neg, expr: Box.new(inner), line: line, col: col }
+    }
+    if at_op(p, "+") {
+        advance(mut p)
+        let inner = parse_unary_no_filter(mut p)?
+        return Expr.Unary { op: UnaryOp.Pos, expr: Box.new(inner), line: line, col: col }
+    }
+    let prim = parse_primary(mut p)?
+    parse_postfix_ops(mut p, move prim)?
+}
+
+fn add_step(move e: Expr, move step: Step, line: u64, col: u64) -> Expr {
+    let _ = line
+    let _ = col
+    match move e {
+        Expr.Chain { base, steps, line: l, col: c } => {
+            steps.push(step)
+            Expr.Chain { base: base, steps: steps, line: l, col: c }
+        }
+        other => {
+            let (l, c) = expr_pos(other)
+            Expr.Chain { base: Box.new(other), steps: [step], line: l, col: c }
+        }
+    }
+}
+
+fn parse_postfix_ops(mut p: Parser, move e: Expr) -> Expr fails { Error } {
+    let cur = e
+    while true {
+        let line = tok_line_at(p, 0)
+        let col = tok_col_at(p, 0)
+        if at_op(p, ".") {
+            advance(mut p)
+            let name = expect_member(mut p)?
+            cur = add_step(move cur, Step.Attr { name: name }, line, col)
+        } else if at_op(p, "[") {
+            advance(mut p)
+            let idx = parse_expression(mut p)?
+            expect_op(mut p, "]")?
+            cur = add_step(move cur, Step.Index { index: idx }, line, col)
+        } else if at_op(p, "(") {
+            let parsed = parse_call_args(mut p)?
+            let (line, col) = expr_pos(cur)
+            cur = Expr.Call { callee: Box.new(cur), args: parsed.0, kwargs: parsed.1, line: line, col: col }
+        } else {
+            break
+        }
+    }
+    cur
+}
+
+fn parse_filter_expr(mut p: Parser, move e: Expr) -> Expr fails { Error } {
+    let cur = e
+    while true {
+        let line = tok_line_at(p, 0)
+        let col = tok_col_at(p, 0)
+        if at_op(p, "|") {
+            advance(mut p)
+            let name = expect_ident(mut p)?
+            let args: Vec<Expr> = []
+            let kwargs: Vec<(str, Expr)> = []
+            if at_op(p, "(") {
+                let parsed = parse_call_args(mut p)?
+                args = parsed.0
+                kwargs = parsed.1
+            }
+            let (line, col) = expr_pos(cur)
+            cur = Expr.Filter { expr: Box.new(cur), name: name, args: args, kwargs: kwargs, line: line, col: col }
+        } else if at_ident(p, "is") {
+            advance(mut p)
+            let negated = false
+            if at_ident(p, "not") {
+                negated = true
+                advance(mut p)
+            }
+            let name = expect_ident(mut p)?
+            let args: Vec<Expr> = []
+            let kwargs: Vec<(str, Expr)> = []
+            if at_op(p, "(") {
+                let parsed = parse_call_args(mut p)?
+                args = parsed.0
+                kwargs = parsed.1
+            } else if starts_test_arg(p) {
+                let arg = parse_primary(mut p)?
+                let arg2 = parse_postfix_ops(mut p, move arg)?
+                args.push(arg2)
+            }
+            let (line, col) = expr_pos(cur)
+            cur = Expr.Test { expr: Box.new(cur), name: name, args: args, kwargs: kwargs, negated: negated, line: line, col: col }
+        } else if at_op(p, "(") {
+            let parsed = parse_call_args(mut p)?
+            let (line, col) = expr_pos(cur)
+            cur = Expr.Call { callee: Box.new(cur), args: parsed.0, kwargs: parsed.1, line: line, col: col }
+        } else {
+            break
+        }
+    }
+    cur
+}
+
+fn parse_call_args(mut p: Parser) -> (Vec<Expr>, Vec<(str, Expr)>) fails { Error } {
+    expect_op(mut p, "(")?
+    let args: Vec<Expr> = []
+    let kwargs: Vec<(str, Expr)> = []
+    while !at_op(p, ")") {
+        if tok_kind_at(p, 0) is TokKind.Ident && tok_kind_at(p, 1) is TokKind.Op && tok_text_at(p, 1) == "=" {
+            let name = tok_text_at(p, 0)
+            advance(mut p)
+            advance(mut p)
+            let v = parse_expression(mut p)?
+            kwargs.push((name, v))
+        } else {
+            let v = parse_expression(mut p)?
+            args.push(v)
+        }
+        if at_op(p, ",") {
+            advance(mut p)
+        } else {
+            break
+        }
+    }
+    expect_op(mut p, ")")?
+    (args, kwargs)
+}
+
+fn parse_primary(mut p: Parser) -> Expr fails { Error } {
+    let kind = tok_kind_at(p, 0)
+    let line = tok_line_at(p, 0)
+    let col = tok_col_at(p, 0)
+    if kind is TokKind.Int {
+        let text = tok_text_at(p, 0)
+        advance(mut p)
+        let v = parse_int_literal(text, p.tpl, line, col)?
+        return Expr.Const { value: v, line: line, col: col }
+    }
+    if kind is TokKind.Float {
+        let text = tok_text_at(p, 0)
+        advance(mut p)
+        let f = std.num.parse_f64(text) catch { std.Malformed { .. } => fail parse_error(p, line, col, "invalid float literal '$text'") }
+        return Expr.Const { value: Value.Float { value: f }, line: line, col: col }
+    }
+    if kind is TokKind.Str {
+        let text = tok_text_at(p, 0)
+        advance(mut p)
+        return Expr.Const { value: Value.Str { value: text }, line: line, col: col }
+    }
+    if kind is TokKind.Ident {
+        let name = tok_text_at(p, 0)
+        advance(mut p)
+        if name == "true" || name == "True" {
+            return Expr.Const { value: Value.Bool { value: true }, line: line, col: col }
+        }
+        if name == "false" || name == "False" {
+            return Expr.Const { value: Value.Bool { value: false }, line: line, col: col }
+        }
+        if name == "none" || name == "None" {
+            return Expr.Const { value: Value.None, line: line, col: col }
+        }
+        return Expr.Var { name: name, line: line, col: col }
+    }
+    if kind is TokKind.Op {
+        let op = tok_text_at(p, 0)
+        if op == "(" {
+            advance(mut p)
+            let e = parse_expression(mut p)?
+            expect_op(mut p, ")")?
+            return e
+        }
+        if op == "[" {
+            advance(mut p)
+            let items: Vec<Expr> = []
+            while !at_op(p, "]") {
+                let item = parse_expression(mut p)?
+                items.push(item)
+                if at_op(p, ",") {
+                    advance(mut p)
+                } else {
+                    break
+                }
+            }
+            expect_op(mut p, "]")?
+            return Expr.List { items: items, line: line, col: col }
+        }
+        if op == "{" {
+            advance(mut p)
+            let entries: Vec<(Expr, Expr)> = []
+            while !at_op(p, "}") {
+                let k = parse_expression(mut p)?
+                expect_op(mut p, ":")?
+                let v = parse_expression(mut p)?
+                entries.push((k, v))
+                if at_op(p, ",") {
+                    advance(mut p)
+                } else {
+                    break
+                }
+            }
+            expect_op(mut p, "}")?
+            return Expr.Dict { entries: entries, line: line, col: col }
+        }
+    }
+    fail parse_error(p, line, col, "unexpected token in expression")
+}
+
+fn parse_nodes(mut p: Parser, stop: Vec<str>) -> Vec<Node> fails { Error } {
+    let nodes: Vec<Node> = []
+    while true {
+        let kind = tok_kind_at(p, 0)
+        if kind is TokKind.Eof {
+            if stop.len() > 0 {
+                fail here_error(p, "unexpected end of template, expected '${stop[stop.len() - 1]}'")
+            }
+            break
+        }
+        if kind is TokKind.Text {
+            let text = tok_text_at(p, 0)
+            advance(mut p)
+            nodes.push(Node.Text { text: text })
+            continue
+        }
+        if kind is TokKind.VarOpen {
+            let line = tok_line_at(p, 0)
+            let col = tok_col_at(p, 0)
+            advance(mut p)
+            let e = parse_expression(mut p)?
+            expect_kind(mut p, TokKind.VarClose, "'}}'")?
+            nodes.push(Node.Output { expr: e, line: line, col: col })
+            continue
+        }
+        if kind is TokKind.StmtOpen {
+            if tok_kind_at(p, 1) is TokKind.Ident && in_list(stop, tok_text_at(p, 1)) {
+                break
+            }
+            let line = tok_line_at(p, 0)
+            let col = tok_col_at(p, 0)
+            advance(mut p)
+            let word = expect_ident(mut p)?
+            if word == "if" {
+                let cond = parse_expression(mut p)?
+                expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                let branches: Vec<Branch> = []
+                let body = parse_nodes(mut p, ["elif", "else", "endif"])?
+                branches.push(Branch { cond: cond, body: body })
+                let else_body: Vec<Node> = []
+                while true {
+                    advance(mut p)
+                    let kw = expect_ident(mut p)?
+                    if kw == "elif" {
+                        let c = parse_expression(mut p)?
+                        expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                        let b = parse_nodes(mut p, ["elif", "else", "endif"])?
+                        branches.push(Branch { cond: c, body: b })
+                    } else if kw == "else" {
+                        expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                        else_body = parse_nodes(mut p, ["endif"])?
+                    } else if kw == "endif" {
+                        expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                        break
+                    } else {
+                        fail parse_error(p, line, col, "expected 'elif', 'else' or 'endif', found '$kw'")
+                    }
+                }
+                nodes.push(Node.If { branches: branches, else_body: else_body, line: line, col: col })
+                continue
+            }
+            if word == "for" {
+                let var = expect_ident(mut p)?
+                let var2 = ""
+                if at_op(p, ",") {
+                    advance(mut p)
+                    var2 = expect_ident(mut p)?
+                }
+                if !at_ident(p, "in") {
+                    fail here_error(p, "expected 'in' in for tag")
+                }
+                advance(mut p)
+                let iter = parse_expression(mut p)?
+                expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                let body = parse_nodes(mut p, ["else", "endfor"])?
+                let else_body: Vec<Node> = []
+                advance(mut p)
+                let kw = expect_ident(mut p)?
+                if kw == "else" {
+                    expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                    else_body = parse_nodes(mut p, ["endfor"])?
+                    advance(mut p)
+                    let kw2 = expect_ident(mut p)?
+                    if kw2 != "endfor" {
+                        fail parse_error(p, line, col, "expected 'endfor', found '$kw2'")
+                    }
+                } else if kw != "endfor" {
+                    fail parse_error(p, line, col, "expected 'else' or 'endfor', found '$kw'")
+                }
+                expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                nodes.push(Node.For { var: var, var2: var2, iter: iter, body: body, else_body: else_body, line: line, col: col })
+                continue
+            }
+            if word == "set" {
+                let name = expect_ident(mut p)?
+                expect_op(mut p, "=")?
+                let e = parse_expression(mut p)?
+                expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                nodes.push(Node.Set { name: name, expr: e, line: line, col: col })
+                continue
+            }
+            if word == "include" {
+                let e = parse_expression(mut p)?
+                expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                nodes.push(Node.Include { path: e, line: line, col: col })
+                continue
+            }
+            if word == "extends" {
+                let e = parse_expression(mut p)?
+                expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                nodes.push(Node.Extends { path: e, line: line, col: col })
+                continue
+            }
+            if word == "block" {
+                let name = expect_ident(mut p)?
+                expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                let body = parse_nodes(mut p, ["endblock"])?
+                advance(mut p)
+                let kw = expect_ident(mut p)?
+                if kw != "endblock" {
+                    fail parse_error(p, line, col, "expected 'endblock', found '$kw'")
+                }
+                if tok_kind_at(p, 0) is TokKind.Ident {
+                    advance(mut p)
+                }
+                expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                nodes.push(Node.Block { name: name, body: body, line: line, col: col })
+                continue
+            }
+            if word == "autoescape" {
+                let e = parse_expression(mut p)?
+                expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                let body = parse_nodes(mut p, ["endautoescape"])?
+                advance(mut p)
+                let kw = expect_ident(mut p)?
+                if kw != "endautoescape" {
+                    fail parse_error(p, line, col, "expected 'endautoescape', found '$kw'")
+                }
+                expect_kind(mut p, TokKind.StmtClose, "'%}'")?
+                nodes.push(Node.Autoescape { enabled: e, body: body, line: line, col: col })
+                continue
+            }
+            if word == "elif" || word == "else" || word == "endif" || word == "endfor" || word == "endblock" || word == "endautoescape" {
+                fail parse_error(p, line, col, "unexpected tag '$word'")
+            }
+            fail parse_error(p, line, col, "unknown tag '$word'")
+        }
+        fail here_error(p, "unexpected token in template")
+    }
+    nodes
+}
+
+pub fn parse_template(src: str, tpl: str) -> Vec<Node> fails { Error } {
+    let toks = lex(src, tpl)?
+    let p = Parser { toks: toks, pos: 0, tpl: tpl.clone() }
+    parse_nodes(mut p, [])?
+}
