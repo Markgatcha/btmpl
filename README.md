@@ -3,7 +3,7 @@
 A Jinja2-compatible template engine written in [Blood](https://github.com/blood-lang/blood). Library, CLI, compatibility suite and benchmarks.
 
 - **Compatible** — renders the 50-case compatibility suite byte-for-byte identically to Python Jinja2 3.1.6 (50/50), and matches Jinja2 byte-for-byte on both benchmark workloads.
-- **Fast** — ~150 MB/s of rendered output, 8.4× faster than Python Jinja2 and on par with (or faster than) Rust minijinja on the included benchmarks.
+- **Fast** — 130–150 MB/s of rendered output, 8–9× faster than Python Jinja2 and on par with (or faster than) Rust minijinja on the included benchmarks.
 - **Small** — a single ~625 KB native binary with no runtime dependencies beyond the Blood standard library.
 - **Practical** — expressions, control flow, template inheritance, includes, filters, tests, autoescaping, whitespace control and JSON data loading.
 
@@ -69,8 +69,10 @@ btmpl --help
 Add the package to a Blood project:
 
 ```sh
-blood pkg add github:Markgatcha/btmpl@v0.1.0
+blood pkg add github:Markgatcha/btmpl@v0.1.0 --caps Fs,Stdio,Env,Clock
 ```
+
+Blood grants external packages no capabilities by default. The library itself only needs `.Fs`; the package also ships the CLI and benchmark drivers, which need `.Stdio`, `.Env` and `.Clock`, so the dependency is granted all four.
 
 Then call the `btmpl` namespace directly (no import statement; functions that render need `std.sys.Fs`):
 
@@ -163,15 +165,15 @@ Median of 5 runs (Windows 11 x86_64, Blood 0.0.22 `--release --lto full`, Rust 1
 
 | Engine | Workload | ns / render | ns / page | MB/s | bytes / render |
 | --- | --- | ---: | ---: | ---: | ---: |
-| **btmpl** | table | **88,161** | — | **149.5** | 13,177 |
-| minijinja 2.24 | table | 90,409 | — | 146.2 | 13,218 |
-| Jinja2 3.1.6 | table | 744,423 | — | 17.7 | 13,177 |
-| **btmpl** | site | **170,439** | **11,362** | **151.7** | 25,861 |
-| minijinja 2.24 | site | 254,667 | 16,977 | 102.5 | 26,116 |
-| Jinja2 3.1.6 | site | 1,453,298 | 96,886 | 17.8 | 25,809 |
+| **btmpl** | table | **98,791** | — | **133.4** | 13,177 |
+| minijinja 2.24 | table | 99,492 | — | 132.9 | 13,218 |
+| Jinja2 3.1.6 | table | 823,929 | — | 16.0 | 13,177 |
+| **btmpl** | site | **173,047** | **11,536** | **149.4** | 25,861 |
+| minijinja 2.24 | site | 260,359 | 17,357 | 100.3 | 26,116 |
+| Jinja2 3.1.6 | site | 1,578,128 | 105,208 | 16.4 | 25,809 |
 
-- btmpl is **8.4×** faster than Python Jinja2 on the table and **8.5×** faster on the site.
-- btmpl is at parity with Rust minijinja on the table (1.03×) and **1.49×** faster on the site.
+- btmpl is **8.3×** faster than Python Jinja2 on the table and **9.1×** faster on the site.
+- btmpl is at parity with Rust minijinja on the table (1.01×) and **1.50×** faster on the site.
 - btmpl's output matches Jinja2 byte-for-byte on both workloads (25,861 bytes per site pass). The Jinja2 driver reports 25,809 because Python's `len(str)` counts characters while the native drivers count UTF-8 bytes. minijinja's output is 255 bytes larger per site pass, reflecting escaping/whitespace differences in its renderer.
 
 Raw medians, min and max are in [`bench/results.json`](bench/results.json).
