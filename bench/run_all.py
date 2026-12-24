@@ -4,7 +4,7 @@
 Usage: python bench/run_all.py [--runs N] [--table-iters N] [--site-iters N] [--json-out PATH]
 
 Prerequisites (run from the repo root):
-  blood build btmpl_bench.main --release --lto full -o bench/btmpl_bench.exe
+  blood build btmpl.bench.main --release --lto full -o bench/btmpl_bench.exe
   cargo build --release --manifest-path bench/minijinja_bench/Cargo.toml
 """
 import argparse
@@ -81,7 +81,7 @@ def main():
     btmpl_bin = os.path.join(HERE, "btmpl_bench.exe" if os.name == "nt" else "btmpl_bench")
     mini_bin = os.path.join(HERE, "minijinja_bench", "target", "release", "minijinja-bench" + (".exe" if os.name == "nt" else ""))
     if not os.path.exists(btmpl_bin):
-        print(f"missing {btmpl_bin}; build it with: blood build btmpl_bench.main --release --lto full -o bench/btmpl_bench.exe", file=sys.stderr)
+        print(f"missing {btmpl_bin}; build it with: blood build btmpl.bench.main --release --lto full -o bench/btmpl_bench.exe", file=sys.stderr)
         sys.exit(1)
     if not os.path.exists(mini_bin):
         print(f"missing {mini_bin}; build it with: cargo build --release --manifest-path bench/minijinja_bench/Cargo.toml", file=sys.stderr)

@@ -1,4 +1,4 @@
-namespace btmpl_bench
+namespace btmpl.bench
 
 fn bench_read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     std.sys.Fs.read_text(path)?

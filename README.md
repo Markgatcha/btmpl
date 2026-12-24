@@ -180,7 +180,7 @@ Raw medians, min and max are in [`bench/results.json`](bench/results.json).
 
 ```sh
 # btmpl benchmark binary
-blood build btmpl_bench.main --release --lto full -o bench/btmpl_bench.exe
+blood build btmpl.bench.main --release --lto full -o bench/btmpl_bench.exe
 
 # minijinja benchmark binary
 cargo build --release --manifest-path bench/minijinja_bench/Cargo.toml
