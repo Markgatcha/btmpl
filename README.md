@@ -1,5 +1,7 @@
 # btmpl
 
+[![BloodPkg](https://bloodpkg.org/badge/markgatcha/btmpl.svg)](https://bloodpkg.org/pkg/markgatcha/btmpl/)
+
 A Jinja2-compatible template engine written in [Blood](https://github.com/blood-lang/blood). Library, CLI, compatibility suite and benchmarks.
 
 - **Compatible** — renders the 50-case compatibility suite byte-for-byte identically to Python Jinja2 3.1.6 (50/50), and matches Jinja2 byte-for-byte on both benchmark workloads.
